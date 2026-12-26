@@ -4,6 +4,8 @@
  *   · v4까지: 모델은 전부 코드로 만든 로우폴리 도형 + 캔버스 절차적 텍스처.
  *   · v5: assets/models/*.glb(Kenney CC0) · assets/textures/*.jpg(ambientCG CC0)를 로컬에서 불러와
  *         자연물·소품·지면 질감을 바꾸고, 로드 전·실패 시에는 v4 절차적 모델로 자동 폴백한다.
+ *   · v6: 로우폴리 flatShading 을 걷어내고 부드러운 노멀 + PBR(색·노멀·거칠기)로 실사 톤을 통일한다.
+ *         잎·풀·이끼·천·가죽·털·피부·물결은 캔버스 절차적 PBR, 껍질·바위는 ambientCG. 소품 팔레트는 재염색.
  *   · 톤: 이른 새벽의 서늘한 안개·차가운 빛 + 모닥불 주위만 따뜻한 주황.
  */
 (function () {
@@ -1028,6 +1030,19 @@
     }
     if (PBR.rock) { applyPBRToMat(rockMat, PBR.rock, 0.8); applyPBRToMat(rockDarkMat, PBR.rock, 0.8); }
     if (PBR.bark) { applyPBRToMat(barkMat, PBR.bark, 0.8); applyPBRToMat(barkDarkMat, PBR.bark, 0.8); }
+    // v6: 캐시된 자연물 재질(껍질·바위)에도 ambientCG PBR 을 덮어쓴다 — UV 배율은 메시에 이미 곱해 두었다
+    Object.keys(_matCache).forEach(function (key) {
+      var m = _matCache[key], kind = m.userData && m.userData.kind;
+      if (kind === 'bark' && PBR.bark) upgradeNatMat(m, PBR.bark, m.userData.ns);
+      else if (kind === 'rock' && PBR.rock) upgradeNatMat(m, PBR.rock, m.userData.ns);
+    });
+  }
+  function upgradeNatMat(m, set, ns) {
+    if (!m || !set) return;
+    m.map = set.color; m.normalMap = set.normal || null;
+    if (set.rough) { m.roughnessMap = set.rough; m.roughness = 1.0; }
+    if (m.normalMap && m.normalScale && m.normalScale.set) m.normalScale.set(ns || 0.9, ns || 0.9);
+    m.needsUpdate = true;
   }
   // ── 절차적 텍스처 도구: 타일 가능한 값 노이즈(fbm) ──
   function hash2(ix, iy, seed) {
@@ -1184,14 +1199,204 @@
     return [val, val, val];
   }), [1, 1]);
 
-  // ⑨ 물 — 잔물결
+  // ⑨ 물 — 잔물결(타일 가능, v6: UV 를 굴려 흐르게 쓴다)
   var waterTex = texFrom(paintCanvas(128, function (u, v) {
-    var dx = u - 0.5, dy = v - 0.5, r = Math.sqrt(dx * dx + dy * dy);
-    var rip = Math.sin(r * 80 + fbm(u * 8, v * 8, 2, 8, 73) * 6) * 0.5 + 0.5;
-    // v5: 형광 파랑 → 자연스러운 흙빛 청록으로 가라앉힘
-    return mix3([24, 50, 58], [92, 128, 132], rip * 0.42 + fbm(u * 6, v * 6, 2, 6, 79) * 0.4);
-  }), [1, 1]);
-  waterTex.wrapS = waterTex.wrapT = THREE.ClampToEdgeWrapping;
+    var rip = fbm(u * 6, v * 6, 3, 6, 73);
+    var fine = fbm(u * 16, v * 16, 2, 16, 79);
+    return mix3([22, 50, 58], [96, 136, 140], clamp01(rip * 0.58 + fine * 0.42));
+  }), [3, 3]);
+
+  // ═════════════════════ v6: 절차적 PBR 캔버스 텍스처 (color + normal + rough) ═════════════════════
+  //  · ambientCG 4세트(지면·흙·바위·껍질)에 더해, 잎·풀·이끼·천·가죽·털·피부·목재·물결은
+  //    캔버스 높이맵 → 노멀맵·거칠기맵까지 구워 '플라스틱 단색' 느낌을 걷어낸다(외부 요청 0).
+  function texLinear(cv) {
+    var t = new THREE.CanvasTexture(cv);
+    t.colorSpace = THREE.NoColorSpace;
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.anisotropy = MAX_ANISO;
+    return t;
+  }
+  function scaleTex(t, rx, ry) {
+    var c = t.clone(); c.wrapS = c.wrapT = THREE.RepeatWrapping; c.repeat.set(rx, ry); c.needsUpdate = true; return c;
+  }
+  function buildPBR(size, heightFn, colorFn, roughFn, strength) {
+    var n = size, hm = new Float32Array(n * n), x, y;
+    for (y = 0; y < n; y++) for (x = 0; x < n; x++) hm[y * n + x] = heightFn(x / n, y / n, x, y);
+    var ccv = paintCanvas(n, function (u, v, px2, py2) { return colorFn(u, v, px2, py2, hm[py2 * n + px2]); });
+    var ncv = document.createElement('canvas'); ncv.width = n; ncv.height = n;
+    var ng = ncv.getContext('2d'), nimg = ng.createImageData(n, n), nd = nimg.data;
+    var k = strength || 2.0;
+    for (y = 0; y < n; y++) {
+      for (x = 0; x < n; x++) {
+        var xl = hm[y * n + ((x - 1 + n) % n)], xr = hm[y * n + ((x + 1) % n)];
+        var yu = hm[((y - 1 + n) % n) * n + x], yd = hm[((y + 1) % n) * n + x];
+        var vx = (xl - xr) * k, vy = (yd - yu) * k, vz = 1;
+        var l = Math.sqrt(vx * vx + vy * vy + vz * vz);
+        var o = (y * n + x) * 4;
+        nd[o] = Math.round((vx / l * 0.5 + 0.5) * 255);
+        nd[o + 1] = Math.round((vy / l * 0.5 + 0.5) * 255);
+        nd[o + 2] = Math.round((vz / l * 0.5 + 0.5) * 255);
+        nd[o + 3] = 255;
+      }
+    }
+    ng.putImageData(nimg, 0, 0);
+    var rcv = null;
+    if (roughFn) rcv = paintCanvas(n, function (u, v, px2, py2) {
+      var r = Math.round(clamp01(roughFn(u, v, px2, py2, hm[py2 * n + px2])) * 255);
+      return [r, r, r];
+    });
+    return { color: texFrom(ccv, [1, 1]), normal: texLinear(ncv), rough: rcv ? texLinear(rcv) : null };
+  }
+
+  // ⑪ 침엽(소나무) — 짙은 젖은 솔잎 바늘결
+  var leafConiferPBR = buildPBR(128,
+    function (u, v) {
+      var cl = fbm(u * 6, v * 6, 3, 6, 301);
+      var nd = fbm(u * 40, v * 14, 2, 40, 309);
+      var sp = vnoise(u * 72, v * 12, 72, 317);
+      return cl * 0.5 + nd * 0.28 + sp * 0.22;
+    },
+    function (u, v, x, y, h) {
+      var c = mix3([12, 26, 19], [48, 76, 44], clamp01((h - 0.30) * 2.0));
+      var tip = clamp01((fbm(u * 30, v * 30, 2, 30, 331) - 0.60) * 3.6);
+      c = mix3(c, [92, 112, 66], tip * 0.5);
+      var dry = clamp01((fbm(u * 5, v * 5, 2, 5, 337) - 0.62) * 3.0);
+      return mix3(c, [86, 72, 44], dry * 0.32);
+    },
+    function (u, v, x, y, h) { return 0.9 + 0.08 * h; }, 2.1);
+
+  // ⑫ 활엽 — 밝은 이끼빛 잎 뭉치
+  var leafBroadPBR = buildPBR(128,
+    function (u, v) {
+      var cl = fbm(u * 5, v * 5, 3, 5, 351);
+      var leaf = fbm(u * 22, v * 22, 2, 22, 357);
+      return cl * 0.55 + leaf * 0.45;
+    },
+    function (u, v, x, y, h) {
+      var c = mix3([20, 38, 22], [70, 98, 48], clamp01((h - 0.28) * 2.0));
+      var hi = clamp01((fbm(u * 26, v * 26, 2, 26, 361) - 0.6) * 3.4);
+      c = mix3(c, [120, 138, 72], hi * 0.5);
+      var dry = clamp01((fbm(u * 4, v * 4, 2, 4, 367) - 0.64) * 3.0);
+      return mix3(c, [116, 92, 48], dry * 0.36);
+    },
+    function (u, v, x, y, h) { return 0.88 + 0.09 * h; }, 2.0);
+
+  // ⑬ 풀 — 세로로 곧은 잎결(마른 풀빛 섞임)
+  var grassBladePBR = buildPBR(128,
+    function (u, v) {
+      var blade = Math.pow(1 - Math.abs(2 * vnoise(u * 44, v * 2.2, 44, 401) - 1), 1.3);
+      var clump = fbm(u * 5, v * 3, 2, 5, 409);
+      return blade * 0.6 + clump * 0.4;
+    },
+    function (u, v, x, y, h) {
+      var c = mix3([34, 46, 24], [112, 122, 60], clamp01((h - 0.2) * 1.5));
+      var dry = clamp01((fbm(u * 4, v * 2, 2, 4, 421) - 0.55) * 3.0);
+      return mix3(c, [146, 128, 72], dry * 0.5);
+    },
+    function (u, v, x, y, h) { return 0.86 + 0.12 * h; }, 2.3);
+
+  // ⑬b 볏짚(마른 풀섶) — 같은 잎결에 볏짚빛
+  var strawBladePBR = buildPBR(128,
+    function (u, v) {
+      var blade = Math.pow(1 - Math.abs(2 * vnoise(u * 44, v * 2.2, 44, 431) - 1), 1.3);
+      var clump = fbm(u * 5, v * 3, 2, 5, 437);
+      return blade * 0.6 + clump * 0.4;
+    },
+    function (u, v, x, y, h) {
+      var c = mix3([66, 52, 26], [168, 140, 78], clamp01((h - 0.2) * 1.5));
+      var dry = clamp01((fbm(u * 4, v * 2, 2, 4, 443) - 0.5) * 3.0);
+      return mix3(c, [190, 168, 108], dry * 0.45);
+    },
+    function (u, v, x, y, h) { return 0.88 + 0.1 * h; }, 2.3);
+
+  // ⑭ 이끼 — 젖은 숲 이끼 (바위 윗면·샘 가장자리)
+  var mossPBR = buildPBR(128,
+    function (u, v) { return fbm(u * 9, v * 9, 3, 9, 431) * 0.6 + fbm(u * 36, v * 36, 2, 36, 437) * 0.4; },
+    function (u, v, x, y, h) {
+      var c = mix3([24, 36, 20], [84, 102, 52], clamp01((h - 0.25) * 1.9));
+      var hi = clamp01((fbm(u * 28, v * 28, 2, 28, 441) - 0.6) * 3.2);
+      return mix3(c, [128, 132, 70], hi * 0.45);
+    },
+    function (u, v, x, y, h) { return 0.92 + 0.07 * h; }, 2.4);
+
+  // ⑮ 천(캔버스)·가죽·털·피부 — 밝은 회색 결(재질 color 로 염색해서 쓴다)
+  var canvasPBR = buildPBR(128,
+    function (u, v) {
+      var th = Math.sin(u * 6.2832 * 40) * 0.5 + 0.5, tv = Math.sin(v * 6.2832 * 40) * 0.5 + 0.5;
+      return Math.max(th, tv) * 0.32 + fbm(u * 16, v * 16, 2, 16, 501) * 0.4 + fbm(u * 5, v * 5, 2, 5, 511) * 0.28;
+    },
+    function (u, v, x, y, h) {
+      var stain = fbm(u * 6, v * 6, 3, 6, 521);
+      var g = Math.round(168 + 70 * clamp01(h * 0.62 + stain * 0.38));
+      var d = 0.82 + 0.18 * clamp01((0.62 - stain) * 3);
+      return [g * d, g * d * 0.985, g * d * 0.94];
+    },
+    function (u, v, x, y, h) { return 0.93 + 0.05 * (1 - h); }, 2.6);
+
+  var leatherPBR = buildPBR(128,
+    function (u, v) {
+      var wr = fbm(u * 12, v * 12, 3, 12, 541);
+      var pore = fbm(u * 48, v * 48, 2, 48, 547);
+      return wr * 0.6 + pore * 0.25 + 0.2 * Math.abs(fbm(u * 7, v * 7, 2, 7, 551) - 0.5) * 2;
+    },
+    function (u, v, x, y, h) {
+      var n = fbm(u * 14, v * 14, 2, 14, 557);
+      var g = Math.round(158 + 78 * clamp01(h * 0.55 + n * 0.45));
+      return [g, g * 0.96, g * 0.9];
+    },
+    function (u, v, x, y, h) { return 0.82 + 0.15 * h; }, 2.8);
+
+  var furPBR = buildPBR(128,
+    function (u, v) {
+      return vnoise(u * 56, v * 5, 56, 561) * 0.62 + fbm(u * 9, v * 9, 2, 9, 567) * 0.38;
+    },
+    function (u, v, x, y, h) {
+      var g = Math.round(132 + 118 * clamp01(h * 0.75 + fbm(u * 12, v * 12, 2, 12, 571) * 0.25));
+      return [g, g, g];
+    },
+    function (u, v, x, y, h) { return 0.95 + 0.04 * h; }, 2.9);
+
+  var skinPBR = buildPBR(96,
+    function (u, v) { return fbm(u * 8, v * 8, 3, 8, 581) * 0.6 + fbm(u * 30, v * 30, 2, 30, 587) * 0.4; },
+    function (u, v, x, y, h) {
+      var g = Math.round(200 + 44 * h);
+      return [g, g * 0.98, g * 0.95];
+    },
+    function (u, v, x, y, h) { return 0.78 + 0.14 * h; }, 1.1);
+
+  // ⑯ 물결 노멀 — 시간에 따라 UV 를 굴려 흐르는 잔물결
+  var waterRipplePBR = buildPBR(128,
+    function (u, v) {
+      var w1 = Math.sin((u * 3 + v * 2) * 6.2832 + fbm(u * 4, v * 4, 2, 4, 601) * 2.4) * 0.5 + 0.5;
+      var w2 = Math.sin((u * -1 + v * 4) * 6.2832 + fbm(u * 3, v * 3, 2, 3, 607) * 3.1) * 0.5 + 0.5;
+      return w1 * 0.45 + w2 * 0.35 + fbm(u * 10, v * 10, 2, 10, 611) * 0.2;
+    },
+    function (u, v, x, y, h) { var g = Math.round(90 + 100 * h); return [g, g, g]; },
+    null, 3.4);
+  var waterRippleTex = scaleTex(waterRipplePBR.normal, 2, 2);
+
+  // ⑰ 목재 결 — 풍화된 판재·잘린 단면
+  var woodGrainPBR = buildPBR(128,
+    function (u, v) {
+      var grain = fbm(u * 3, v * 18, 3, 3, 621);
+      var ring = Math.abs(fbm(u * 7, v * 7, 2, 7, 627) - 0.5);
+      return clamp01(grain * 0.7 + (1 - ring * 2) * 0.28);
+    },
+    function (u, v, x, y, h) {
+      var c = mix3([54, 40, 28], [150, 118, 82], clamp01(h * 1.05 - 0.02));
+      var w = 0.86 + 0.22 * fbm(u * 24, v * 5, 2, 24, 631);
+      return [c[0] * w, c[1] * w, c[2] * w];
+    },
+    function (u, v, x, y, h) { return 0.86 + 0.1 * h; }, 2.0);
+
+  //  종류별 텍스처 세트 (bark·rock 은 ambientCG 로드 전 절차적 폴백 → 로드 후 덮어씀)
+  var NAT_TEXSETS = {
+    bark: { color: barkTex, normal: null, rough: null },
+    rock: { color: rockTex, normal: null, rough: null },
+    leafC: leafConiferPBR, leafB: leafBroadPBR, grass: grassBladePBR, straw: strawBladePBR,
+    moss: mossPBR, cloth: canvasPBR, leather: leatherPBR, fur: furPBR, skin: skinPBR,
+    wood: woodGrainPBR, end: woodGrainPBR
+  };
 
   // ⑩ 불꽃 스프라이트 — 물방울 모양 방사형 그라데이션(가산 합성)
   function makeFlameTexture() {
@@ -1285,17 +1490,22 @@
   moon.shadow.bias = -0.0005;
   moon.shadow.normalBias = 0.03;
   scene.add(moon);
+  // v6: 림 라이트 — 해 질 녘·밤에도 사람·동물 실루엣이 배경과 분리돼 읽히게(그림자 없음 · 뒤쪽 위에서)
+  var rim = new THREE.DirectionalLight(0xbcd0e4, 0.45);
+  rim.position.set(3.6, 4.8, -8.5);
+  scene.add(rim);
 
   // 날씨별 조명·안개·하늘 (스무스하게 이어서 바뀐다)
+  // v6: 차분한 서바이벌 톤 — 낮은 과노출 없이, 밤은 달빛 푸름 + 모닥불 온기. fireK=낮에 모닥불 빛을 줄이는 비율
   var WX_LOOK = {
-    day:   { hemiC: [0xc4dcf4, 0x625a45, 1.75], keyC: [0xfff1d6, 2.7], fogC: 0xa9bdc4, fogNear: 13, fogFar: 42, exp: 1.05, sky: 0 },
-    dusk:  { hemiC: [0xdba27d, 0x4a3e37, 1.30], keyC: [0xffb27a, 2.4], fogC: 0xc48a5e, fogNear: 13, fogFar: 38, exp: 1.0,  sky: 1 },
-    night: { hemiC: [0x4d6aa6, 0x1c2230, 0.95], keyC: [0xa9c2ff, 1.5], fogC: 0x1c2a44, fogNear: 11, fogFar: 34, exp: 0.95, sky: 2 },
-    rain:  { hemiC: [0x9fb3c6, 0x3f4942, 1.35], keyC: [0xd4dee6, 1.6], fogC: 0x7d8c95, fogNear: 11, fogFar: 34, exp: 1.0,  sky: 3 }
+    day:   { hemiC: [0xb7cde0, 0x4c4a3c, 1.50], keyC: [0xfff0d8, 2.35], fogC: 0xa2b3b8, fogNear: 13, fogFar: 42, exp: 0.98, sky: 0, rimC: 0xb8cde2, rimI: 0.42, fireK: 0.45 },
+    dusk:  { hemiC: [0xc59273, 0x3c332e, 1.08], keyC: [0xffa268, 2.05], fogC: 0xa9764f, fogNear: 13, fogFar: 37, exp: 0.95, sky: 1, rimC: 0xffb37c, rimI: 0.55, fireK: 0.82 },
+    night: { hemiC: [0x4e6bac, 0x1e2436, 1.22], keyC: [0xabc4f2, 1.72], fogC: 0x1d2c47, fogNear: 11.5, fogFar: 35, exp: 1.02, sky: 2, rimC: 0x93ade6, rimI: 0.70, fireK: 1.00 },
+    rain:  { hemiC: [0x96a9b9, 0x38403c, 1.30], keyC: [0xcbd5dc, 1.50], fogC: 0x76858e, fogNear: 10.5, fogFar: 33, exp: 1.00, sky: 3, rimC: 0xa9b8c6, rimI: 0.44, fireK: 0.62 }
   };
   var lookHemiSky = new THREE.Color(0xc4dcf4), lookHemiGnd = new THREE.Color(0x625a45);
-  var lookKey = new THREE.Color(0xfff1d6), lookFog = new THREE.Color(0xa9bdc4);
-  var lookHemiI = 1.75, lookKeyI = 2.7, lookFogNear = 16, lookFogFar = 46, lookExp = 1.05, lookSkyIdx = -1;
+  var lookKey = new THREE.Color(0xfff1d6), lookFog = new THREE.Color(0xa9bdc4), lookRim = new THREE.Color(0xbcd0e4);
+  var lookHemiI = 1.75, lookKeyI = 2.7, lookFogNear = 16, lookFogFar = 46, lookExp = 1.05, lookSkyIdx = -1, lookRimI = 0.45, lookFireK = 0.6;
   var _lookC = new THREE.Color();
   function applyLook(dt, env) {
     var wl = WX_LOOK[state.weather] || WX_LOOK.day;
@@ -1304,15 +1514,20 @@
     lookHemiGnd.lerp(_lookC.setHex(wl.hemiC[1]), k);
     lookKey.lerp(_lookC.setHex(wl.keyC[0]), k);
     lookFog.lerp(_lookC.setHex(wl.fogC), k);
+    lookRim.lerp(_lookC.setHex(wl.rimC), k);
     lookHemiI += (wl.hemiC[2] - lookHemiI) * k;
     lookKeyI += (wl.keyC[1] - lookKeyI) * k;
     lookFogNear += (wl.fogNear - lookFogNear) * k;
     lookFogFar += (wl.fogFar - lookFogFar) * k;
     lookExp += (wl.exp - lookExp) * k;
+    lookRimI += (wl.rimI - lookRimI) * k;
+    lookFireK += (wl.fireK - lookFireK) * k;
     hemi.color.copy(lookHemiSky); hemi.groundColor.copy(lookHemiGnd);
     moon.color.copy(lookKey);
+    rim.color.copy(lookRim);
     hemi.intensity = lookHemiI * env;
     moon.intensity = lookKeyI * env;
+    rim.intensity = lookRimI * env;
     scene.fog.color.copy(lookFog); scene.fog.near = lookFogNear; scene.fog.far = lookFogFar;
     renderer.toneMappingExposure = lookExp;
     if (lookSkyIdx !== wl.sky) { lookSkyIdx = wl.sky; scene.background = SKY_TEX[wl.sky]; }
@@ -1329,19 +1544,20 @@
     obj.traverse(function (o) { if (o.isMesh) { o.castShadow = true; } });
     return obj;
   }
-  var barkMat = new THREE.MeshStandardMaterial({ map: barkTex, flatShading: true, roughness: 1.0, metalness: 0 });
-  var barkDarkMat = new THREE.MeshStandardMaterial({ map: barkTex, color: 0xa29080, flatShading: true, roughness: 1.0, metalness: 0 });
+  // v6: 절차적 폴백·소도구용 재질도 flatShading 을 걷고 PBR(노멀·거칠기)을 붙인다
+  var barkMat = new THREE.MeshStandardMaterial({ map: barkTex, roughness: 1.0, metalness: 0 });
+  var barkDarkMat = new THREE.MeshStandardMaterial({ map: barkTex, color: 0xa29080, roughness: 1.0, metalness: 0 });
   var leafMats = [
-    new THREE.MeshStandardMaterial({ map: leafTex, color: 0xffffff, flatShading: true, roughness: 1.0 }),
-    new THREE.MeshStandardMaterial({ map: leafTex, color: 0xdbe6cf, flatShading: true, roughness: 1.0 }),
-    new THREE.MeshStandardMaterial({ map: leafTex, color: 0xf0f6e2, flatShading: true, roughness: 1.0 })
+    new THREE.MeshStandardMaterial({ map: leafConiferPBR.color, normalMap: leafConiferPBR.normal, color: 0xe6ecdc, roughness: 1.0, metalness: 0 }),
+    new THREE.MeshStandardMaterial({ map: leafBroadPBR.color, normalMap: leafBroadPBR.normal, color: 0xe6ecdc, roughness: 1.0, metalness: 0 }),
+    new THREE.MeshStandardMaterial({ map: leafConiferPBR.color, normalMap: leafConiferPBR.normal, color: 0xd8dfd0, roughness: 1.0, metalness: 0 })
   ];
-  var rockMat = new THREE.MeshStandardMaterial({ map: rockTex, color: 0xd6d2ca, flatShading: true, roughness: 1.0 });
-  var rockDarkMat = new THREE.MeshStandardMaterial({ map: rockTex, color: 0x908c88, flatShading: true, roughness: 1.0 });
-  var woodMat = new THREE.MeshStandardMaterial({ map: woodTex, flatShading: true, roughness: 0.95 });
-  var woodDarkMat = new THREE.MeshStandardMaterial({ map: woodTex, color: 0xa08a74, flatShading: true, roughness: 0.95 });
-  var hideMat = new THREE.MeshStandardMaterial({ map: hideTex, flatShading: true, roughness: 1.0 });
-  var endGrainMat = new THREE.MeshStandardMaterial({ color: 0xc9a878, roughness: 0.9, flatShading: true });
+  var rockMat = new THREE.MeshStandardMaterial({ map: rockTex, color: 0xd6d2ca, roughness: 1.0 });
+  var rockDarkMat = new THREE.MeshStandardMaterial({ map: rockTex, color: 0x908c88, roughness: 1.0 });
+  var woodMat = new THREE.MeshStandardMaterial({ map: woodGrainPBR.color, normalMap: woodGrainPBR.normal, roughness: 0.95 });
+  var woodDarkMat = new THREE.MeshStandardMaterial({ map: woodGrainPBR.color, normalMap: woodGrainPBR.normal, color: 0xa08a74, roughness: 0.95 });
+  var hideMat = new THREE.MeshStandardMaterial({ map: leatherPBR.color, normalMap: leatherPBR.normal, roughness: 1.0 });
+  var endGrainMat = new THREE.MeshStandardMaterial({ map: woodGrainPBR.color, normalMap: woodGrainPBR.normal, color: 0xe0c090, roughness: 0.9 });
 
   // ── 땅 ──
   var groundMat = new THREE.MeshStandardMaterial({ map: groundTex, roughness: 1.0, metalness: 0 });
@@ -1499,21 +1715,73 @@
   }
   // 샘물(물 채집 노드) · 열매 덤불(열매 채집 노드)
   var springBankMat = new THREE.MeshStandardMaterial({ map: groundTex, color: 0x9a9384, roughness: 1, flatShading: false });
+  // v6: 샘물 — 흐르는 잔물결 노멀 + 하늘 반사(envMap) · 물가 이끼 띠
+  var springWaterMat = null, springMossMat = null, WATER_ENV = null;
+  var mossRingTex = (function () {
+    var cv = document.createElement('canvas'); cv.width = cv.height = 128;
+    var g = cv.getContext('2d'), img = g.createImageData(128, 128), d = img.data, i = 0;
+    for (var y = 0; y < 128; y++) for (var x = 0; x < 128; x++) {
+      var u = x / 128, v = y / 128;
+      var dx = u - 0.5, dy = v - 0.5, r = Math.sqrt(dx * dx + dy * dy) * 2;
+      var n = fbm(u * 9, v * 9, 3, 9, 641), f = fbm(u * 26, v * 26, 2, 26, 643);
+      var inner = clamp01((r - 0.60) / 0.05), outer = clamp01((1.0 - r) / 0.12);
+      var a = inner * outer * (0.45 + 0.75 * n);
+      var c = mix3([26, 38, 22], [86, 100, 52], clamp01(n * 0.6 + f * 0.5));
+      c = mix3(c, [62, 52, 36], clamp01((f - 0.55) * 2.4) * 0.5);
+      d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2]; d[i + 3] = Math.round(clamp01(a) * 255); i += 4;
+    }
+    g.putImageData(img, 0, 0);
+    var t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = MAX_ANISO;
+    return t;
+  })();
+  (function makeWaterEnv() {
+    try {
+      if (!THREE.PMREMGenerator || !THREE.DataTexture) return;
+      var w = 32, h = 16, data = new Uint8Array(w * h * 4);
+      for (var y = 0; y < h; y++) {
+        var v = y / (h - 1);
+        var c = v < 0.5 ? mix3([96, 132, 168], [196, 208, 206], v * 2) : mix3([64, 70, 58], [30, 36, 30], (v - 0.5) * 2);
+        for (var x = 0; x < w; x++) {
+          var o = (y * w + x) * 4;
+          data[o] = c[0]; data[o + 1] = c[1]; data[o + 2] = c[2]; data[o + 3] = 255;
+        }
+      }
+      var dt = new THREE.DataTexture(data, w, h, THREE.RGBAFormat);
+      dt.mapping = THREE.EquirectangularReflectionMapping;
+      dt.colorSpace = THREE.SRGBColorSpace;
+      dt.needsUpdate = true;
+      var pm = new THREE.PMREMGenerator(renderer);
+      var rt = pm.fromEquirectangular(dt);
+      WATER_ENV = rt.texture;
+      dt.dispose();
+      pm.dispose();
+    } catch (e) { WATER_ENV = null; }
+  })();
   function makeSpring(seed) {
     var g = new THREE.Group();
     var bank = new THREE.Mesh(new THREE.CylinderGeometry(0.88, 1.0, 0.09, 18), springBankMat);
     bank.position.y = 0.045; g.add(bank);
-    var water = new THREE.Mesh(new THREE.CircleGeometry(0.68, 24), new THREE.MeshStandardMaterial({ map: waterTex, color: 0xa9c6cc, emissive: 0x0a1c26, emissiveIntensity: 0.35, roughness: 0.22, metalness: 0.05 }));
-    water.rotation.x = -Math.PI / 2; water.position.y = 0.095; g.add(water);
+    springWaterMat = new THREE.MeshStandardMaterial({
+      map: waterTex, normalMap: waterRippleTex, color: 0xc2d4d8, roughness: 0.16, metalness: 0.12,
+      envMap: WATER_ENV || null, envMapIntensity: 1.2, transparent: true, opacity: 0.9,
+      emissive: 0x08161f, emissiveIntensity: 0.35
+    });
+    if (springWaterMat.normalScale) springWaterMat.normalScale.set(0.85, 0.85);
+    var water = new THREE.Mesh(new THREE.CircleGeometry(0.68, 28), springWaterMat);
+    water.rotation.x = -Math.PI / 2; water.position.y = 0.095; water.renderOrder = 2; g.add(water);
+    springMossMat = new THREE.MeshStandardMaterial({ map: mossRingTex, transparent: true, depthWrite: false, roughness: 0.95, metalness: 0 });
+    var mossRing = new THREE.Mesh(new THREE.RingGeometry(0.6, 1.02, 28, 1), springMossMat);
+    mossRing.rotation.x = -Math.PI / 2; mossRing.position.y = 0.094; mossRing.renderOrder = 1; g.add(mossRing);
     for (var i = 0; i < 9; i++) {
       var a = (i / 9) * Math.PI * 2 + seed * 0.4;
       var st = rockBlob(0.1 + (i % 3) * 0.028, seed + i, 1.0, 0.62, 0.9, Math.cos(a) * 0.82, 0.085, Math.sin(a) * 0.82, [0, i * 1.1, 0.2], i % 2 ? rockMat : rockDarkMat);
       g.add(st);
     }
-    // 물가 풀
+    // 물가 풀 (v6: 풀잎 PBR 재질)
+    var reedMat = naturalMat('grass', 'nature');
     for (var k = 0; k < 5; k++) {
       var ka = 1.2 + k * 0.5 + seed;
-      var reed = new THREE.Mesh(new THREE.ConeGeometry(0.025, 0.42 + (k % 2) * 0.14, 4), mat(0x52724a));
+      var reed = new THREE.Mesh(new THREE.ConeGeometry(0.025, 0.42 + (k % 2) * 0.14, 4), reedMat);
       reed.position.set(Math.cos(ka) * 0.74, 0.24, Math.sin(ka) * 0.74);
       reed.rotation.set(Math.sin(ka) * 0.18, 0, -Math.cos(ka) * 0.18);
       g.add(reed);
@@ -1653,11 +1921,14 @@
   var charAxe = null;
   var charCloth = null, charClothMat = null;
   (function buildChar() {
-    var skinMat = new THREE.MeshStandardMaterial({ color: 0xc99b74, roughness: 0.85, metalness: 0 });
-    var tunicMat = new THREE.MeshStandardMaterial({ map: hideTex, color: 0xa9855c, roughness: 1, flatShading: true });
-    var furMatC = new THREE.MeshStandardMaterial({ map: furTex, color: 0xb89e80, roughness: 1, flatShading: true });
-    var darkMat = new THREE.MeshStandardMaterial({ color: 0x2c2119, roughness: 1, flatShading: true });
-    var pantsMat = new THREE.MeshStandardMaterial({ map: hideTex, color: 0x7a6450, roughness: 1, flatShading: true });
+    // v6: 피부·가죽·털결 PBR(색+노멀) — 지면·소품과 같은 야생 톤
+    var skinMat = new THREE.MeshStandardMaterial({ map: scaleTex(skinPBR.color, 2, 2), normalMap: scaleTex(skinPBR.normal, 2, 2), color: 0xa27c5c, roughness: 0.82, metalness: 0 });
+    var tunicMat = new THREE.MeshStandardMaterial({ map: scaleTex(leatherPBR.color, 3, 3), normalMap: scaleTex(leatherPBR.normal, 3, 3), color: 0x7e5f42, roughness: 0.95, metalness: 0 });
+    tunicMat.normalScale.set(0.7, 0.7);
+    var furMatC = new THREE.MeshStandardMaterial({ map: scaleTex(furPBR.color, 3, 3), normalMap: scaleTex(furPBR.normal, 3, 3), color: 0x92806a, roughness: 0.98, metalness: 0 });
+    furMatC.normalScale.set(0.55, 0.55);
+    var darkMat = new THREE.MeshStandardMaterial({ color: 0x2a211a, roughness: 0.95 });
+    var pantsMat = new THREE.MeshStandardMaterial({ map: scaleTex(leatherPBR.color, 3, 3), normalMap: scaleTex(leatherPBR.normal, 3, 3), color: 0x604c3c, roughness: 0.96, metalness: 0 });
     // 발 · 다리
     [-0.095, 0.095].forEach(function (x) {
       var foot = new THREE.Mesh(new THREE.SphereGeometry(0.075, 7, 5), furMatC);
@@ -1708,7 +1979,7 @@
     charAxe.visible = false;
     charGroup.add(charAxe);
     // v3: 종족 의복을 입으면 몸 뒤에 두르개가 보인다
-    charClothMat = new THREE.MeshStandardMaterial({ map: hideTex, color: 0x8f8f8f, roughness: 1, flatShading: true, side: THREE.DoubleSide });
+    charClothMat = new THREE.MeshStandardMaterial({ map: scaleTex(canvasPBR.color, 4, 2), normalMap: scaleTex(canvasPBR.normal, 4, 2), color: 0x8f8f8f, roughness: 0.96, side: THREE.DoubleSide });
     charCloth = new THREE.Mesh(new THREE.ConeGeometry(0.36, 0.66, 7, 1, true), charClothMat);
     charCloth.position.set(0, 0.64, -0.13);
     charCloth.rotation.x = 0.12;
@@ -1728,10 +1999,10 @@
   var rabbit = new THREE.Group();
   var rTusks = null;
   (function buildRabbit() {
-    var fur = new THREE.MeshStandardMaterial({ map: furTex, color: 0x9a8c79, roughness: 1, flatShading: true });
-    var light = new THREE.MeshStandardMaterial({ map: furTex, color: 0xd0c2ab, roughness: 1, flatShading: true });
-    var dark = new THREE.MeshStandardMaterial({ color: 0x1e1712, roughness: 0.6 });
-    var pink = new THREE.MeshStandardMaterial({ color: 0xb87e78, roughness: 0.9 });
+    var fur = new THREE.MeshStandardMaterial({ map: scaleTex(furPBR.color, 3, 2), normalMap: scaleTex(furPBR.normal, 3, 2), color: 0xb3a48e, roughness: 0.97, metalness: 0 });
+    var light = new THREE.MeshStandardMaterial({ map: scaleTex(furPBR.color, 3, 2), normalMap: scaleTex(furPBR.normal, 3, 2), color: 0xd6c8b2, roughness: 0.97, metalness: 0 });
+    var dark = new THREE.MeshStandardMaterial({ color: 0x1e1712, roughness: 0.55 });
+    var pink = new THREE.MeshStandardMaterial({ color: 0xa87a74, roughness: 0.88 });
     var body = new THREE.Mesh(new THREE.SphereGeometry(0.29, 12, 9), fur);
     body.scale.set(0.95, 0.9, 1.22); body.position.set(0, 0.36, 0); rabbit.add(body);
     [-0.15, 0.15].forEach(function (x) {
@@ -1899,32 +2170,151 @@
   }
 
   // ═════════════════════ v5: CC0 모델 로더 · 인스턴싱 · 접지 그림자 · 장식 ═════════════════════
-  //  자연물·소품의 모델 색을 원시 야생 톤(짙은 솔잎·흙·자갈·가죽)으로 다시 입힌다.
-  var MODEL_COLORS = {
-    leafsGreen: 0x44693a, leafsDark: 0x2e5233, leafsFall: 0x8a6a33, grass: 0x627e3f,
-    dirt: 0x6d553c, dirtDark: 0x54412e, wood: 0x5e4530, woodBark: 0x6a5138, woodBarkDark: 0x52402c,
-    woodDark: 0x4c3a28, woodInner: 0xc2a273, woodBirch: 0xcbbd9d,
-    stone: 0x7c8181, stoneDark: 0x5c6161, water: 0x3f7589,
-    colorRed: 0xb23a30, colorRedDark: 0x8d2b25, colorYellow: 0xd6a443, colorPurple: 0x7f6ea6,
-    colorTan: 0xb08a60, colorWhite: 0xd9d3c5, _defaultMat: 0x8e8a80
+  // ═════════════════════ v6: 실사 톤 통일 — 로우폴리 단색을 부드러운 노멀 + PBR 재질로 ═════════════════════
+  //  · Kenney .glb 의 단색(unlit) 재질 → 재질 이름별 PBR(색·노멀·거칠기). 껍질·바위는 ambientCG,
+  //    잎·풀·이끼·천·가죽·목재는 절차적 캔버스 PBR(NAT_TEXSETS).
+  //  · 색은 젖은 숲·이끼·흙빛으로 가라앉히고, 메시마다 UV 배율을 곱해 타일이 늘어나지 않게 맞춘다.
+  var NAT_MAT = {
+    woodBark:     { t: 'bark',    c: 0xcdbfae, uv: 0.040, ns: 0.95 },
+    woodBarkDark: { t: 'bark',    c: 0x9a8b7c, uv: 0.040, ns: 0.95 },
+    woodDark:     { t: 'bark',    c: 0x7f7266, uv: 0.040, ns: 0.90 },
+    woodBirch:    { t: 'bark',    c: 0xd8ccb8, uv: 0.040, ns: 0.70 },
+    wood:         { t: 'wood',    c: 0xd9c9b4, uv: 0.11,  ns: 0.90 },
+    woodInner:    { t: 'end',     c: 0xe2c9a0, uv: 0.10,  ns: 0.70 },
+    leafsGreen:   { t: 'leafB',   c: 0xdfe6d0, uv: 0.13,  ns: 0.75 },
+    leafsDark:    { t: 'leafC',   c: 0xc6d1c0, uv: 0.11,  ns: 0.80 },
+    leafsFall:    { t: 'leafB',   c: 0xf0d9b0, uv: 0.13,  ns: 0.75 },
+    grass:        { t: 'grass',   c: 0xd9dcc4, uv: 0.16,  ns: 0.80 },
+    stone:        { t: 'rock',    c: 0xb4b6ae, uv: 0.030, ns: 0.95 },
+    stoneDark:    { t: 'rock',    c: 0x8b8d86, uv: 0.030, ns: 0.95 },
+    dirt:         { t: 'rock',    c: 0xa89a86, uv: 0.030, ns: 0.95 },
+    dirtDark:     { t: 'rock',    c: 0x8a7e6c, uv: 0.030, ns: 0.95 },
+    water:        { t: 'cloth',   c: 0x4f7a86, uv: 0.30,  ns: 0.50 },
+    colorRed:     { t: 'cloth',   c: 0x9a3a30, uv: 0.50,  ns: 0.40 },
+    colorRedDark: { t: 'cloth',   c: 0x7a2c26, uv: 0.50,  ns: 0.40 },
+    colorYellow:  { t: 'cloth',   c: 0xb98f3e, uv: 0.50,  ns: 0.40 },
+    colorPurple:  { t: 'cloth',   c: 0x6d618f, uv: 0.50,  ns: 0.40 },
+    colorTan:     { t: 'cloth',   c: 0xa5865f, uv: 0.50,  ns: 0.40 },
+    colorWhite:   { t: 'cloth',   c: 0xcbc5b6, uv: 0.50,  ns: 0.40 },
+    _defaultMat:  { t: 'leather', c: 0x9c8f7c, uv: 0.35,  ns: 0.80 }
   };
-  var MODEL_COLORS_ROCK = { dirt: 0x6e7370, dirtDark: 0x565b58, _defaultMat: 0x80857f, grass: 0x55683a, stone: 0x7c8181, stoneDark: 0x5b605e };
-  var MODEL_COLORS_STRAW = { grass: 0xb39755, leafsGreen: 0xa98f4d, leafsDark: 0x8d7440, leafsFall: 0xb39755 };
+  // 바위 계열은 몸통(흙 묻은 바위)·이끼 낀 윗면·맨 바위를 따로
+  var NAT_THEME_ROCK = {
+    dirt:        { t: 'rock',  c: 0x8f8371, uv: 0.030, ns: 1.0 },
+    dirtDark:    { t: 'rock',  c: 0x776c5d, uv: 0.030, ns: 1.0 },
+    grass:       { t: 'moss',  c: 0xe0e8d0, uv: 0.07,  ns: 1.0 },
+    _defaultMat: { t: 'rock',  c: 0xb0b3ab, uv: 0.030, ns: 1.0 },
+    stone:       { t: 'rock',  c: 0xa6a8a1, uv: 0.030, ns: 1.0 },
+    stoneDark:   { t: 'rock',  c: 0x82847e, uv: 0.030, ns: 1.0 }
+  };
+  // 마른 풀섶(섬유 노드) — 볏짚빛
+  var NAT_THEME_STRAW = {
+    grass:       { t: 'straw', c: 0xffffff, uv: 0.16, ns: 0.8 },
+    leafsGreen:  { t: 'straw', c: 0xf0e0c0, uv: 0.16, ns: 0.8 },
+    leafsDark:   { t: 'straw', c: 0xc8b490, uv: 0.16, ns: 0.8 },
+    leafsFall:   { t: 'straw', c: 0xf4e4c4, uv: 0.16, ns: 0.8 }
+  };
   var _matCache = {};
   function defaultThemeFor(name) {
     if (name.indexOf('rock') === 0) return 'rock';
     if (name === 'grass_b') return 'straw';
     return 'nature';
   }
+  function natPreset(matName, theme) {
+    var tbl = theme === 'rock' ? NAT_THEME_ROCK : (theme === 'straw' ? NAT_THEME_STRAW : NAT_MAT);
+    return tbl[matName] || NAT_MAT[matName] || NAT_MAT._defaultMat;
+  }
   function naturalMat(matName, theme) {
     var key = theme + '|' + matName;
     if (_matCache[key]) return _matCache[key];
-    var col = MODEL_COLORS[matName] !== undefined ? MODEL_COLORS[matName] : 0x8a8a80;
-    if (theme === 'rock' && MODEL_COLORS_ROCK[matName] !== undefined) col = MODEL_COLORS_ROCK[matName];
-    if (theme === 'straw' && MODEL_COLORS_STRAW[matName] !== undefined) col = MODEL_COLORS_STRAW[matName];
-    var m = new THREE.MeshStandardMaterial({ color: col, roughness: 0.94, metalness: 0.0, flatShading: true });
+    var p = natPreset(matName, theme);
+    var set = NAT_TEXSETS[p.t] || NAT_TEXSETS.cloth;
+    var m = new THREE.MeshStandardMaterial({ color: p.c, metalness: 0.0, roughness: 1.0, flatShading: false });
+    m.map = set.color; m.normalMap = set.normal || null;
+    if (set.rough) m.roughnessMap = set.rough; else m.roughness = 0.94;
+    if (m.normalMap && m.normalScale && m.normalScale.set) m.normalScale.set(p.ns || 0.8, p.ns || 0.8);
+    m.userData = { kind: p.t, uv: p.uv || 0.05, ns: p.ns || 0.8 };
     _matCache[key] = m;
     return m;
+  }
+  //  메시 꼭짓점 노멀을 위치 기준으로 모아 면적 가중 평균 → 각진 로우폴리 면을 유기적인 곡면 음영으로
+  function smoothGeometry(geo, eps) {
+    var pos = geo.attributes.position, nor = geo.attributes.normal, idx = geo.index;
+    if (!pos || !nor) return;
+    var q = eps || 0.002, n = pos.count, i, k;
+    var keys = new Array(n), acc = {};
+    for (i = 0; i < n; i++) {
+      k = Math.round(pos.getX(i) / q) + ',' + Math.round(pos.getY(i) / q) + ',' + Math.round(pos.getZ(i) / q);
+      keys[i] = k;
+      if (!acc[k]) acc[k] = [0, 0, 0];
+    }
+    var tri = idx ? idx.count : n;
+    for (i = 0; i < tri; i += 3) {
+      var a = idx ? idx.getX(i) : i, b = idx ? idx.getX(i + 1) : i + 1, c = idx ? idx.getX(i + 2) : i + 2;
+      var ax = pos.getX(a), ay = pos.getY(a), az = pos.getZ(a);
+      var bx = pos.getX(b) - ax, by = pos.getY(b) - ay, bz = pos.getZ(b) - az;
+      var cx = pos.getX(c) - ax, cy = pos.getY(c) - ay, cz = pos.getZ(c) - az;
+      var nx = by * cz - bz * cy, ny = bz * cx - bx * cz, nz = bx * cy - by * cx;
+      var ks = [keys[a], keys[b], keys[c]];
+      for (var j = 0; j < 3; j++) { var t = acc[ks[j]]; t[0] += nx; t[1] += ny; t[2] += nz; }
+    }
+    for (i = 0; i < n; i++) {
+      var v = acc[keys[i]];
+      var l = Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+      if (l > 1e-9) nor.setXYZ(i, v[0] / l, v[1] / l, v[2] / l);
+    }
+    nor.needsUpdate = true;
+  }
+  function scaleUV(geo, k) {
+    var uv = geo.attributes.uv;
+    if (!uv || !k) return;
+    for (var i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * k, uv.getY(i) * k);
+    uv.needsUpdate = true;
+  }
+  //  Survival Kit 팔레트 텍스처(colormap) → 흙 묻은 천막·가죽·풍화 목재 톤으로 재염색
+  var COLORMAP_RAMP = {
+    tent_canvas:  { lo: [54, 50, 38], mid: [124, 116, 92], hi: [166, 156, 126], cold: [[46, 48, 46], [104, 108, 104], [146, 150, 144]] },
+    bedroll:      { lo: [36, 26, 20], mid: [98, 70, 50], hi: [140, 108, 78], cold: [[46, 48, 46], [104, 108, 104], [146, 150, 144]] },
+    workbench:    { lo: [40, 31, 24], mid: [96, 78, 58], hi: [148, 124, 94], cold: [[48, 50, 52], [108, 112, 118], [158, 162, 168]] },
+    campfire_pit: { lo: [46, 40, 32], mid: [104, 92, 74], hi: [148, 134, 108], cold: [[48, 50, 52], [108, 112, 118], [158, 162, 168]] }
+  };
+  function rampColor(ramp, y01) {
+    var a = ramp.lo || ramp[0], b = ramp.mid || ramp[1], c = ramp.hi || ramp[2], t;
+    if (y01 < 0.55) { t = clamp01(y01 / 0.55); return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; }
+    t = clamp01((y01 - 0.55) / 0.45); return [b[0] + (c[0] - b[0]) * t, b[1] + (c[1] - b[1]) * t, b[2] + (c[2] - b[2]) * t];
+  }
+  function makeColormapMat(oldMap, name, side) {
+    var span = COLORMAP_RAMP[name] || COLORMAP_RAMP.workbench;
+    var set = name === 'tent_canvas' ? NAT_TEXSETS.cloth : (name === 'bedroll' ? NAT_TEXSETS.leather : NAT_TEXSETS.wood);
+    try {
+      var img = oldMap.image, w = img.width || 512, h = img.height || 512;
+      var cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+      var g = cv.getContext('2d');
+      g.drawImage(img, 0, 0, w, h);
+      var id = g.getImageData(0, 0, w, h), d = id.data;
+      for (var i = 0; i < d.length; i += 4) {
+        var r = d[i], gg = d[i + 1], b = d[i + 2];
+        if (d[i + 3] < 8) continue;
+        if (r + gg + b < 24) continue;   // 팔레트의 검은 영역은 그대로
+        var y01 = clamp01((0.299 * r + 0.587 * gg + 0.114 * b) / 255);
+        var cold = (b > r * 1.12 && b > gg * 1.02);
+        var c = rampColor(cold ? span.cold : span, y01);
+        d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2];
+      }
+      g.putImageData(id, 0, 0);
+      var tex = new THREE.CanvasTexture(cv);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.flipY = false;            // glTF UV 원점(왼쪽 위)에 맞춘다
+      tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+      tex.anisotropy = MAX_ANISO;
+      var m = new THREE.MeshStandardMaterial({ map: tex, color: 0xf2ede4, roughness: 1.0, metalness: 0.0, side: side });
+      if (set && set.normal) { m.normalMap = scaleTex(set.normal, 18, 18); m.normalScale.set(0.45, 0.45); }
+      return m;
+    } catch (e) {
+      // 캔버스 재염색을 못 하면 원본 팔레트를 색만 가라앉혀 쓴다
+      if (window.console && console.warn) console.warn('v6 colormap recolour skipped (' + name + '):', e && e.message);
+      return new THREE.MeshStandardMaterial({ map: oldMap, color: 0x7d7468, roughness: 0.95, metalness: 0.0, side: side });
+    }
   }
   //  주의: Object3D.clone() 은 userData 를 JSON 으로 복사하므로 재질 같은 객체는 userData 에 넣지 않는다.
   //  팔레트 텍스처 재질은 COLORMAP_MATS[name] 에 따로 둔다.
@@ -1938,16 +2328,22 @@
       var old = o.material;
       var mname = (old && old.name) || '_defaultMat';
       o.userData.matName = mname;
-      if (old && old.map) {
-        // Kenney Survival Kit — 팔레트 텍스처(colormap)가 심긴 모델
-        var cm = COLORMAP_MATS[name][mname] || new THREE.MeshStandardMaterial({ map: old.map, roughness: 0.92, metalness: 0.0, flatShading: true, side: old.side });
+      if (old && old.map && old.map.image) {
+        // Kenney Survival Kit — 팔레트 텍스처(colormap) → 천·가죽·풍화 목재로 재염색
+        var cm = COLORMAP_MATS[name][mname] || makeColormapMat(old.map, name, old.side);
         COLORMAP_MATS[name][mname] = cm;
         o.userData.hasColormap = true;
         o.material = cm;
+        o.geometry = o.geometry.clone();
+        smoothGeometry(o.geometry, 0.002);
       } else {
-        // Kenney Nature Kit — KHR_materials_unlit 단색 → 조명·그림자를 받는 재질로
+        // Kenney Nature Kit — 단색(unlit) → PBR 재질 + 메시별 UV 배율·부드러운 노멀
         o.userData.theme = theme;
+        var p = natPreset(mname, theme);
         o.material = naturalMat(mname, theme);
+        o.geometry = o.geometry.clone();
+        scaleUV(o.geometry, p.uv || 0.05);
+        if (p.t !== 'end') smoothGeometry(o.geometry, 0.0015);
       }
       o.castShadow = true;
       o.receiveShadow = false;
@@ -2065,7 +2461,11 @@
     { m: 'rock_small_a', o: { w: 0.42 }, p: [0.35, 0, -1.4], r: 0.5 },
     { m: 'rock_small_b', o: { w: 0.5 }, p: [-3.45, 0, 1.7], r: 1.4 },
     { m: 'bush_b', o: { w: 0.8 }, p: [3.2, 0, 1.9], r: 0.9 },
-    { m: 'bush_a', o: { w: 0.72 }, p: [-3.6, 0, -2.15], r: 2.0 }
+    { m: 'bush_a', o: { w: 0.72 }, p: [-3.6, 0, -2.15], r: 2.0 },
+    // v6: 예비 모델 3종을 장식으로 쓴다(rock_d 바위 · fence_a 울타리 2칸) / grass_tuft 는 인스턴스 풀
+    { m: 'rock_d', o: { w: 0.95 }, p: [-4.1, 0, 0.85], r: 0.6 },
+    { m: 'fence_a', o: { w: 1.2 }, p: [3.95, 0, -2.4], r: 0.35, nd: true },
+    { m: 'fence_a', o: { w: 1.2 }, p: [4.78, 0, -1.62], r: 1.25, nd: true }
   ];
   var DECOR_TREES = [
     { m: 'pine_c', o: { h: 3.9 }, p: [-5.3, 0, -3.9], r: 0.6 },
@@ -2154,6 +2554,7 @@
     rabbitDecal.visible = false;
     decorProps.forEach(function (it) {
       var d = it.d;
+      if (d.nd) return;   // v6: 얇은 울타리 등은 접지 그림자를 건너뛴다
       var r2 = d.o.h ? d.o.h * 0.22 : (d.o.w || 0.5) * 0.5;
       makeDecal(d.p[0], d.p[2], r2, 0.45);
     });
@@ -2177,12 +2578,13 @@
     }
     var dummy = new THREE.Object3D(), col = new THREE.Color();
     var meshes = [];
-    var tints = [0xdfecc4, 0xc9dba6, 0xeef4d6, 0xbfd39a, 0xd4e3b4, 0xe6efcc];
+    var tints = [0xd4dcc0, 0xbcc9a4, 0xe2e6cc, 0xaebd92, 0xc6cfac, 0xd8ddbc];
+    var grassBase = naturalMat('grass', 'nature');
     for (var p = 0; p < parts.length; p++) {
-      var gmat = parts[p].mat.clone();
-      gmat.color.setHex(0x8aa860);
-      gmat.flatShading = true;
-      gmat.roughness = 0.95;
+      var gmat = grassBase.clone();          // v6: 풀잎 PBR(색+노멀+거칠기) — 인스턴스 색으로만 밝기를 바꾼다
+      gmat.color.setHex(0xffffff);
+      gmat.flatShading = false;
+      gmat.roughness = 1.0;
       var im = new THREE.InstancedMesh(parts[p].geo, gmat, COUNT);
       im.receiveShadow = false;
       for (var k = 0; k < COUNT; k++) {
@@ -2203,6 +2605,42 @@
     }
     grassProc.visible = false;
     grassInst = { meshes: meshes, data: data, dummy: new THREE.Object3D() };
+  }
+  function buildTuftField() {
+    // v6: 예비 모델 grass_tuft(36 tri)를 가장자리에 54포기 인스턴스로 — 드로우 1회
+    if (!MODELS.grass_tuft) return;
+    var parts = templateParts(MODELS.grass_tuft);
+    if (!parts.length) return;
+    var COUNT = 54, tints = [0xcdd6b8, 0xb6c49c, 0xdfe3c6, 0xa9b88e];
+    var grassBase = naturalMat('grass', 'nature');
+    var dummy = new THREE.Object3D(), col = new THREE.Color();
+    for (var p = 0; p < parts.length; p++) {
+      var gmat = grassBase.clone();
+      gmat.color.setHex(0xffffff);
+      gmat.flatShading = false;
+      gmat.roughness = 1.0;
+      var im = new THREE.InstancedMesh(parts[p].geo, gmat, COUNT);
+      var rng = makeRng(9091), n = 0, guard = 0;
+      while (n < COUNT && guard++ < 400) {
+        var ang = rng() * Math.PI * 2, rad = 2.6 + rng() * 4.6;
+        var x = Math.cos(ang) * rad, z = Math.sin(ang) * rad * 0.82 - 0.2;
+        if (Math.abs(x) < 0.9 && z > -1.4 && z < 1.6) continue;
+        dummy.position.set(x, 0, z);
+        dummy.rotation.set(0, rng() * 6.28, 0);
+        var s = 0.7 + rng() * 0.8;
+        dummy.scale.set(s, s, s);
+        dummy.updateMatrix();
+        im.setMatrixAt(n, dummy.matrix);
+        col.setHex(tints[n % tints.length]);
+        im.setColorAt(n, col);
+        n++;
+      }
+      im.count = n;
+      im.instanceMatrix.needsUpdate = true;
+      if (im.instanceColor) im.instanceColor.needsUpdate = true;
+      im.frustumCulled = false;
+      scene.add(im);
+    }
   }
   function swayGrass(t) {
     if (!grassInst) return;
@@ -2275,12 +2713,15 @@
     upgradeProps();
     addDecor();
     buildGrassField();
+    buildTuftField();
     buildFarForest();
     addDecals();
   }
+  // v6: 미배치 예비 모델 5종 중 rock_d·grass_tuft·fence_a 는 장식으로 배치하고,
+  //     tent_open·campfire_pit 는 MODEL_FILES 에서 빼 요청을 2건 줄였다(파일은 assets 에 보존)
   var MODEL_FILES = ['pine_a', 'pine_b', 'pine_c', 'oak_a', 'oak_b', 'pine_far', 'rock_a', 'rock_b', 'rock_c', 'rock_d', 'rock_e',
     'rock_small_a', 'rock_small_b', 'bush_a', 'bush_b', 'grass_tuft', 'grass_b', 'log_a', 'log_b', 'stump_a', 'stump_b',
-    'mushroom_a', 'mushroom_b', 'flower_a', 'flower_b', 'campfire_stones', 'tent_open', 'fence_a', 'tent_canvas', 'bedroll', 'workbench', 'campfire_pit'];
+    'mushroom_a', 'mushroom_b', 'flower_a', 'flower_b', 'campfire_stones', 'fence_a', 'tent_canvas', 'bedroll', 'workbench'];
   function finishAssetLoad() {
     if (assetsState.ready) return;
     assetsState.ready = true;
@@ -2619,9 +3060,9 @@
       rabbitFx.hit = 0; rabbitFx.dissolve = 0;
       var mm = rabbit.userData.mats;
       if (mm) {
-        mm.fur.color.setHex(boar ? 0x5f4a38 : 0x968875);
-        mm.light.color.setHex(boar ? 0x87694a : 0xc7b8a2);
-        mm.pink.color.setHex(boar ? 0x9c8a72 : 0xc08b83);
+        mm.fur.color.setHex(boar ? 0x745c47 : 0xb3a48e);
+        mm.light.color.setHex(boar ? 0x91765a : 0xd6c8b2);
+        mm.pink.color.setHex(boar ? 0x8f7e68 : 0xb88880);
       }
       if (rTusks) rTusks.visible = boar;
       rabbit.traverse(function (o) {
@@ -3155,9 +3596,10 @@
     flameGroup.scale.set(fs * (0.94 + 0.06 * Math.sin(t * 13.3)), fs, fs * (0.94 + 0.06 * Math.cos(t * 11.7)));
     flameGroup.rotation.y = t * 0.7;
     flameGroup.position.x = Math.sin(t * 6.3) * 0.03;
-    fireLight.intensity = (30 * k + 4 * k * flick) * burst;
+    // v6: 낮에는 모닥불 빛을 줄이고(lookFireK) 밤에만 주변을 따뜻하게 — 과노출 방지
+    fireLight.intensity = (30 * k + 4 * k * flick) * burst * lookFireK;
     fireLight.position.set(Math.sin(t * 7) * 0.05, 0.85 + 0.05 * Math.sin(t * 11), 0.02 + Math.cos(t * 6) * 0.03);
-    glowMat.opacity = k > 0.01 ? 0.14 + 0.46 * k : 0;
+    glowMat.opacity = k > 0.01 ? (0.14 + 0.46 * k) * (0.45 + 0.55 * lookFireK) : 0;
     glow.scale.setScalar((0.6 + 0.6 * k) * (1 + 0.03 * Math.sin(t * 5)));
     glow.visible = k > 0.01;
     coalsMat.color.setHex(k > 0.05 ? 0xff6a1f : 0x5a2a16);
@@ -3280,6 +3722,11 @@
     }
     // v5: 바람에 살랑이는 풀 (약 30fps로 충분)
     if (grassInst && t - lastGrassSway > 0.03) { lastGrassSway = t; swayGrass(t); }
+    // v6: 샘물 잔물결·물빛을 시간에 따라 흐르게
+    if (springWaterMat) {
+      if (springWaterMat.normalMap) { springWaterMat.normalMap.offset.x = (t * 0.028) % 1; springWaterMat.normalMap.offset.y = (t * 0.019) % 1; }
+      if (springWaterMat.map) { springWaterMat.map.offset.x = (-t * 0.012) % 1; springWaterMat.map.offset.y = (t * 0.009) % 1; }
+    }
 
     // 6) 노드(자라는 중 · 사라지는 중 · 흔들림)
     for (var i = 0; i < nodes.length; i++) {
@@ -3345,6 +3792,12 @@
     renderer: '3d',
     info: function () { return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles, geos: renderer.info.memory.geometries, tex: renderer.info.memory.textures }; },
     snapView: function () { applyLook(0, 1); camCur.pos.copy(camGoal.pos); camCur.look.copy(camGoal.look); },
+    // v6 검수용: 카메라를 지정 자세로 바로 옮긴다(근접 촬영) — 게임 로직·화면에는 영향 없음
+    aim: function (px, py, pz, lx, ly, lz, fov) {
+      camGoal = { pos: new THREE.Vector3(px, py, pz), look: new THREE.Vector3(lx, ly, lz) };
+      camCur.pos.set(px, py, pz); camCur.look.set(lx, ly, lz);
+      if (fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
+    },
     getState: function () { return state; },
     nodes: nodes, startGather: startGather, startHunt: startHunt, act: act,
     camera: camera, openFireModal: openFireModal, openCraft: openCraft,
@@ -3364,6 +3817,19 @@
     // v5 (검수용)
     assets: function () { return { ready: assetsState.ready, done: assetsState.done, total: assetsState.total, models: assetsState.models, tex: assetsState.tex, failed: assetsState.failed.slice(), loaded: Object.keys(MODELS) }; },
     models: MODELS, pbr: PBR, nodeDecals: nodeDecals, decorProps: decorProps,
-    grassInst: function () { return grassInst; }
+    grassInst: function () { return grassInst; },
+    // v6 (검수용)
+    v6: function () {
+      var mats = [];
+      Object.keys(_matCache).forEach(function (k) {
+        var m = _matCache[k];
+        mats.push({ key: k, kind: m.userData && m.userData.kind, map: !!m.map, normal: !!m.normalMap, rough: !!m.roughnessMap, flat: !!m.flatShading });
+      });
+      return {
+        mats: mats, colormap: Object.keys(COLORMAP_MATS), water: !!springWaterMat,
+        waterNormal: !!(springWaterMat && springWaterMat.normalMap), env: !!WATER_ENV,
+        rim: rim.intensity, fireK: lookFireK, texsets: Object.keys(NAT_TEXSETS)
+      };
+    }
   };
 })();
