@@ -647,6 +647,44 @@ button:focus-visible{outline:2px solid var(--amber);outline-offset:2px;}
 .hunt-card.locked{opacity:.55;filter:saturate(.55);}
 .hunt-card .h-tag{flex:none;margin-left:auto;font-size:11px;font-weight:800;padding:3px 8px;border-radius:999px;color:#ffe2b8;background:rgba(255,170,70,.16);border:1px solid rgba(255,170,70,.4);white-space:nowrap;}
 
+/* ── v7: 자유 이동 조작 (왼쪽 조이스틱 · 웅크리기 · 근처 상호작용) ── */
+.touch-ctl{position:absolute;inset:0;pointer-events:none;z-index:14;}
+.touch-ctl.off{display:none;}
+.joy-zone{position:absolute;left:14px;bottom:calc(var(--band-b, 150px) + 12px);width:118px;height:118px;border-radius:50%;pointer-events:auto;touch-action:none;
+  background:radial-gradient(circle at 50% 42%, rgba(34,24,16,.36), rgba(12,9,6,.52));
+  border:1.5px solid rgba(255,214,150,.3);box-shadow:0 4px 16px rgba(0,0,0,.35), inset 0 0 16px rgba(0,0,0,.3);}
+.joy-zone::before{content:"";position:absolute;left:50%;top:50%;width:70px;height:70px;margin:-35px 0 0 -35px;border-radius:50%;border:1px dashed rgba(255,214,150,.22);pointer-events:none;}
+.joy-zone .joy-knob{position:absolute;left:50%;top:50%;width:50px;height:50px;margin:-25px 0 0 -25px;border-radius:50%;pointer-events:none;will-change:transform;
+  background:radial-gradient(circle at 50% 36%, rgba(255,228,186,.95), rgba(196,134,70,.86));border:1.5px solid rgba(255,232,196,.62);box-shadow:0 4px 12px rgba(0,0,0,.45);}
+.joy-zone.active{border-color:rgba(255,179,71,.64);box-shadow:0 4px 16px rgba(0,0,0,.35), 0 0 16px rgba(255,150,50,.28), inset 0 0 16px rgba(0,0,0,.3);}
+.joy-zone .joy-hint{position:absolute;left:50%;bottom:-16px;transform:translateX(-50%);font-size:10px;font-weight:800;letter-spacing:.02em;color:rgba(255,238,216,.52);white-space:nowrap;pointer-events:none;}
+.crouch-btn{position:absolute;left:142px;bottom:calc(var(--band-b, 150px) + 14px);min-width:58px;height:56px;padding:0 7px;border-radius:18px;pointer-events:auto;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;
+  background:rgba(22,16,11,.68);border:1.5px solid rgba(255,214,150,.34);box-shadow:0 4px 12px rgba(0,0,0,.35);
+  color:#ffe8c9;font-size:10.5px;font-weight:800;line-height:1.1;}
+.crouch-btn .c-ico{font-size:19px;line-height:1;}
+.crouch-btn.on{background:rgba(84,54,22,.92);border-color:var(--amber);color:#fff1d8;box-shadow:0 0 0 2px rgba(255,179,71,.28), 0 0 14px rgba(255,150,50,.42);}
+.crouch-btn:active{transform:translateY(1px);}
+.interact-btn{position:absolute;right:16px;bottom:calc(var(--band-b, 150px) + 14px);min-width:88px;height:64px;padding:0 14px;border-radius:22px;pointer-events:auto;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;
+  background:linear-gradient(180deg, rgba(112,64,16,.95), rgba(58,32,10,.95));border:1.6px solid rgba(255,208,120,.9);
+  box-shadow:0 6px 18px rgba(0,0,0,.45), 0 0 18px rgba(255,150,50,.35);color:#fff3df;
+  font-family:Jua,Pretendard,sans-serif;font-size:15px;line-height:1;animation:actPulse .9s ease-in-out infinite alternate;}
+.interact-btn .i-ico{font-size:23px;line-height:1;}
+.interact-btn:active{transform:translateY(1px);filter:brightness(1.12);}
+@keyframes actPulse{from{box-shadow:0 6px 18px rgba(0,0,0,.45), 0 0 10px rgba(255,150,50,.25);}to{box-shadow:0 6px 18px rgba(0,0,0,.45), 0 0 24px rgba(255,170,70,.68);}}
+/* v7: 근처 채집 대상 말풍선 강조 */
+.node-tag .bubble{position:relative;}
+.node-tag.near .bubble{border-color:var(--amber);background:rgba(74,42,14,.94);box-shadow:0 0 0 2px rgba(255,179,71,.36), 0 0 18px rgba(255,150,50,.66);}
+.node-tag.near .bubble::after{content:"";position:absolute;left:-6px;top:-6px;right:-6px;bottom:-6px;border-radius:50%;border:1.6px solid rgba(255,190,100,.8);animation:nearPulse 1.2s ease-out infinite;pointer-events:none;}
+@keyframes nearPulse{0%{transform:scale(.86);opacity:.9;}100%{transform:scale(1.3);opacity:0;}}
+.node-tag.far{opacity:0;pointer-events:none;}
+.node-tag.far .bubble{animation:none;}
+.camp-tag.near .camp-bubble{border-color:var(--amber);box-shadow:0 0 0 2px rgba(255,179,71,.32), 0 0 18px rgba(255,150,50,.6);}
+@media (prefers-reduced-motion:reduce){
+  .node-tag.near .bubble::after,.interact-btn{animation:none;}
+}
+
 /* 좁은 화면 보정 */
 @media (max-width:424px){
   .brand .sub{display:none;}
@@ -703,6 +741,12 @@ button:focus-visible{outline:2px solid var(--amber);outline-offset:2px;}
     <div id="tags"></div>
     <div id="floats"></div>
     <button id="camp-tag" class="camp-tag off" type="button" aria-label="거점 이동"><span class="camp-bubble"><span class="ci">⛺</span><span id="camp-tag-text">전진 거점</span></span></button>
+    <!-- v7: 자유 이동 조작 — 왼쪽 조이스틱 · 웅크리기 토글 · 근처 상호작용 버튼 -->
+    <div id="touch-ctl" class="touch-ctl off">
+      <div id="joy-zone" class="joy-zone" role="application" aria-label="이동 조이스틱"><div id="joy-knob" class="joy-knob"></div><span class="joy-hint">이동</span></div>
+      <button id="btn-crouch" class="crouch-btn" type="button" aria-label="웅크리기" aria-pressed="false"><span class="c-ico" aria-hidden="true">🧎</span><span id="crouch-txt">웅크리기</span></button>
+      <button id="btn-interact" class="interact-btn" type="button" hidden><span class="i-ico" id="interact-ico" aria-hidden="true">🧺</span><span id="interact-txt">채집</span></button>
+    </div>
   </div>
 
   <header id="hud-top">
@@ -1009,6 +1053,7 @@ button:focus-visible{outline:2px solid var(--amber);outline-offset:2px;}
           <li><b>호칭과 깊은 숲길</b> — 들토끼를 부지런히 잡으면 <b>들토끼 추적자</b> → <b>토끼 학살자</b> 호칭이 붙고, 토끼 학살자가 되면 <b>깊은 숲길</b>이 열려 <b>야생 멧돼지</b>를 사냥할 수 있습니다(사냥하러 가기 → 사냥터 고르기).</li>
           <li><b>종족 의복 · 확장 가방</b> — 🔨 제작의 <b>방어구·의복</b>에서 종족 의복을 짓습니다. 거인 가죽 망토(느린 발 보완·더위 저항·큰 기술 한 번 흘려 넘김) / 소인 털 조끼(체력 완충·추위 저항·채집 추가 수확) / 평인 균형 의복(거인·소인 장점 절반씩·재빠른 상대에게 잘 맞힘). 평인족은 <b>확장 가방</b>으로 가방 한계를 넓힙니다.</li>
           <li><b>전진 거점</b> — 🔨 제작의 <b>거점·보관</b>에서 <b>전진 거점</b>을 세웁니다(잔가지 8 · 돌 6 · 섬유 4). 거점을 옮기려면 화면의 ⛺ 표지를 탭하세요 — 이동하는 시간만큼 불씨가 줄어듭니다(소인족은 빠르고, 과적하면 더 느립니다). 거점마다 <b>보관함이 따로</b> 있습니다.</li>
+          <li><b>걷기 · 둘러보기</b> — 내 발로 거점을 걸어 다닙니다. 왼쪽 조이스틱(끝까지 밀면 달리기) 또는 키보드 <b>WASD</b>·방향키(<b>Shift</b> 달리기 · <b>C</b> 웅크리기 · <b>E</b>/<b>Space</b> 상호작용). 무대 오른쪽을 드래그하면 시점을 360° 돌려 볼 수 있고, 가까이 가면 말풍선이 밝아지며 <b>채집 · 불씨 · 제작 · 이동</b> 버튼이 나타납니다.</li>
           <li><b>저장</b> — 진행은 이 기기에 자동 저장됩니다. ↺ 처음부터 다시로 모두 지울 수 있습니다.</li>
         </ul>
         <p class="help-foot">그래픽: 코드로 만든 로우폴리 3D · Three.js (MIT License) · 3D(WebGL)를 켤 수 없는 기기에서는 2.5D Canvas 화면으로 자동 전환됩니다 · 외부 이미지·음원 없음</p>

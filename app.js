@@ -840,6 +840,8 @@
     if (r.fireOut) onFireOut();
     var place = target === 'outpost' ? D.outpost.name : '본 거점';
     toast((target === 'outpost' ? '⛺ ' : '🏕️ ') + place + '에 도착했다 — ' + r.sec + '초 걸렸다 (불씨 −' + Math.round(r.fireLost) + '%)', 2600);
+    // v7: 도착 좌표(CHAR_POS / OUTPOST_CHAR_POS, x = -1.95)로 옮기고 새 거점의 3인칭 시점으로
+    placePlayerAtCamp(state.camp, true);
     saveState(); renderHud();
   }
 
@@ -1920,6 +1922,8 @@
   var charGroup = new THREE.Group();
   var charAxe = null;
   var charCloth = null, charClothMat = null;
+  // v7: 걷기·달리기·웅크리기 때 팔다리를 흔들 수 있게 어깨·엉덩이 관절(피벗)에 매단다
+  var charRig = { legL: null, legR: null, armL: null, armR: null };
   (function buildChar() {
     // v6: 피부·가죽·털결 PBR(색+노멀) — 지면·소품과 같은 야생 톤
     var skinMat = new THREE.MeshStandardMaterial({ map: scaleTex(skinPBR.color, 2, 2), normalMap: scaleTex(skinPBR.normal, 2, 2), color: 0xa27c5c, roughness: 0.82, metalness: 0 });
@@ -1929,12 +1933,15 @@
     furMatC.normalScale.set(0.55, 0.55);
     var darkMat = new THREE.MeshStandardMaterial({ color: 0x2a211a, roughness: 0.95 });
     var pantsMat = new THREE.MeshStandardMaterial({ map: scaleTex(leatherPBR.color, 3, 3), normalMap: scaleTex(leatherPBR.normal, 3, 3), color: 0x604c3c, roughness: 0.96, metalness: 0 });
-    // 발 · 다리
+    // 발 · 다리 (v7: 엉덩이 관절 피벗(y=0.42) 아래에 매단다 — 정지 자세 좌표는 v6과 같다)
+    charRig.legL = new THREE.Group(); charRig.legL.position.set(-0.095, 0.42, 0); charGroup.add(charRig.legL);
+    charRig.legR = new THREE.Group(); charRig.legR.position.set(0.095, 0.42, 0); charGroup.add(charRig.legR);
     [-0.095, 0.095].forEach(function (x) {
+      var rig = x < 0 ? charRig.legL : charRig.legR;
       var foot = new THREE.Mesh(new THREE.SphereGeometry(0.075, 7, 5), furMatC);
-      foot.scale.set(1, 0.7, 1.35); foot.position.set(x, 0.05, 0.03); charGroup.add(foot);
+      foot.scale.set(1, 0.7, 1.35); foot.position.set(0, -0.37, 0.03); rig.add(foot);
       var leg = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.075, 0.34, 7), pantsMat);
-      leg.position.set(x, 0.24, 0); charGroup.add(leg);
+      leg.position.set(0, -0.18, 0); rig.add(leg);
     });
     // 몸통(가죽 옷) · 허리띠
     var body = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.245, 0.5, 9), tunicMat);
@@ -1944,15 +1951,17 @@
     // 어깨 털 망토
     var mantle = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.305, 0.2, 9), furMatC);
     mantle.position.y = 0.83; charGroup.add(mantle);
-    // 팔 · 손
+    // 팔 · 손 (v7: 어깨 관절 피벗 아래에 매단다 — 정지 자세 좌표는 v6과 같다)
+    charRig.armL = new THREE.Group(); charRig.armL.position.set(-0.286, 0.80, 0.02); charGroup.add(charRig.armL);
     var armL = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.05, 0.36, 7), tunicMat);
-    armL.position.set(-0.25, 0.63, 0.02); armL.rotation.z = 0.2; charGroup.add(armL);
-    var armR = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.05, 0.36, 7), tunicMat);
-    armR.position.set(0.255, 0.65, 0.06); armR.rotation.z = -0.28; charGroup.add(armR);
+    armL.position.set(0.036, -0.17, 0); armL.rotation.z = 0.2; charRig.armL.add(armL);
     var handL = new THREE.Mesh(new THREE.SphereGeometry(0.052, 7, 5), skinMat);
-    handL.position.set(-0.29, 0.455, 0.03); charGroup.add(handL);
+    handL.position.set(-0.004, -0.345, 0.01); charRig.armL.add(handL);
+    charRig.armR = new THREE.Group(); charRig.armR.position.set(0.305, 0.82, 0.06); charGroup.add(charRig.armR);
+    var armR = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.05, 0.36, 7), tunicMat);
+    armR.position.set(-0.05, -0.17, 0); armR.rotation.z = -0.28; charRig.armR.add(armR);
     var handR = new THREE.Mesh(new THREE.SphereGeometry(0.052, 7, 5), skinMat);
-    handR.position.set(0.305, 0.475, 0.08); charGroup.add(handR);
+    handR.position.set(0, -0.345, 0.02); charRig.armR.add(handR);
     // 머리 · 털머리 · 눈 · 코
     var head = new THREE.Mesh(new THREE.SphereGeometry(0.165, 12, 10), skinMat);
     head.position.y = 1.015; head.scale.set(1, 1.05, 0.96); charGroup.add(head);
@@ -1974,10 +1983,10 @@
     charAxe.add(headStone);
     var cord = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.038, 0.09, 6), furMatC);
     cord.position.set(0, 0.385, 0); charAxe.add(cord);
-    charAxe.position.set(0.36, 0.42, 0.08);
+    charAxe.position.set(0.055, -0.40, 0.02);
     charAxe.rotation.z = -0.5;
     charAxe.visible = false;
-    charGroup.add(charAxe);
+    charRig.armR.add(charAxe);
     // v3: 종족 의복을 입으면 몸 뒤에 두르개가 보인다
     charClothMat = new THREE.MeshStandardMaterial({ map: scaleTex(canvasPBR.color, 4, 2), normalMap: scaleTex(canvasPBR.normal, 4, 2), color: 0x8f8f8f, roughness: 0.96, side: THREE.DoubleSide });
     charCloth = new THREE.Mesh(new THREE.ConeGeometry(0.36, 0.66, 7, 1, true), charClothMat);
@@ -2127,6 +2136,35 @@
     outpostGroup.position.copy(OUTPOST_POS);
     scene.add(outpostGroup);
   })();
+
+  // ═════════════════════ v7: 자유 이동 · 3인칭 따라가는 카메라 ═════════════════════
+  //  · 사람 자리를 (player.x, player.z, player.yaw) 상태로 두고 키보드/조이스틱으로 직접 걷는다.
+  //  · 카메라는 평상시 사람 뒤·위에서 부드럽게 따라오고(화면 오른쪽 드래그로 360° 회전),
+  //    오프닝(타는 나무)과 전투 화면은 기존 전용 구도(camOpen*/camBattle)를 그대로 쓴다.
+  //  · 거점 이동(campTravel)은 기존 도착 좌표(CHAR_POS / OUTPOST_CHAR_POS, x = -1.95)로 옮겨 흐름·테스트와 호환한다.
+  var PLAYER_R = 0.30;
+  var WALK_SPEED = 1.9, RUN_SPEED = 3.4, CROUCH_SPEED = 1.05;
+  var BOUND_C = { x: 0, z: -0.35 }, BOUND_R = 8.3, CAM_BOUND_R = 9.8;
+  var FOLLOW_DIST = 4.4, FOLLOW_LOOK_H = 1.18, FOLLOW_PITCH = 0.40;
+  var CAM_PITCH_MIN = 0.12, CAM_PITCH_MAX = 0.95;
+  function arrivalFor(camp) {
+    var cp = camp === 'outpost' ? OUTPOST_CHAR_POS : CHAR_POS;
+    var aim = camp === 'outpost' ? OUTPOST_POS : FIRE_POS;
+    return {
+      x: cp.x, z: cp.z,
+      yaw: Math.atan2(aim.x - cp.x, aim.z - cp.z),       // 모닥불·천막 쪽을 바라본다
+      camYaw: Math.atan2(cp.x - aim.x, cp.z - aim.z)     // 카메라는 그 반대쪽(사람 뒤)에 선다
+    };
+  }
+  var _arr0 = arrivalFor(state.camp === 'outpost' ? 'outpost' : 'home');
+  var player = { x: _arr0.x, z: _arr0.z, yaw: _arr0.yaw, vx: 0, vz: 0, speed: 0, moveAmt: 0, runAmt: 0, crouchAmt: 0, crouch: false };
+  var playerCamp = state.camp === 'outpost' ? 'outpost' : 'home';
+  var camMode = 'follow';                 // 'follow' | 'battle' | 'opening' | 'free'(__TP.aim 검수용)
+  var camYaw = _arr0.camYaw, camPitch = FOLLOW_PITCH;
+  var followGoal = { pos: new THREE.Vector3(), look: new THREE.Vector3() };
+  var walkPhase = 0;
+  var curNear = null;
+  var input = { keys: {}, joy: { active: false, id: null, x: 0, y: 0, mag: 0 } };
 
   // ── 파티클 (불티 · 연기) ──
   var SOFT_TEX = makeRadialTexture([[0, 'rgba(255,255,255,1)'], [0.4, 'rgba(255,255,255,0.6)'], [1, 'rgba(255,255,255,0)']]);
@@ -2477,6 +2515,30 @@
     { m: 'pine_a', o: { h: 3.6 }, p: [6.2, 0, -2.6], r: 0.9 }
   ];
   var grassInst = null, lastGrassSway = 0;
+
+  // ── v7: 원형 충돌 장애물 (사람을 밀어내는 원) ──
+  //  모닥불·작업대·타는 나무·채집 노드·장식 소품·먼 나무. 풀·꽃·버섯은 충돌 없음.
+  //  전진 거점 천막은 지을 때만(동적) — 도착 좌표 OUTPOST_CHAR_POS 가 밀리지 않게 반경을 0.55 로 잡는다.
+  var DECOR_R = { log_a: 0.5, log_b: 0.46, stump_a: 0.26, stump_b: 0.22, rock_small_a: 0.24, rock_small_b: 0.28, bush_b: 0.42, bush_a: 0.4, rock_d: 0.48, fence_a: 0.52 };
+  var colliders = [];
+  function buildColliders() {
+    colliders.length = 0;
+    colliders.push({ x: FIRE_POS.x, z: FIRE_POS.z, r: 0.92, tall: false });
+    colliders.push({ x: -1.72, z: 1.5, r: 0.68, tall: false });
+    colliders.push({ x: BURN_POS.x, z: BURN_POS.z, r: 0.34, tall: true });
+    NODE_DEFS.forEach(function (nd) {
+      // v7: 풀섶은 작고 납작해서 충돌 반경을 작게(0.5x) — 전진 거점 도착 좌표가 풀섶과 겹치지 않게
+      var rr = nd.type === 'fiber' ? nd.hitR * 0.5 : (nd.type === 'berrybush' ? nd.hitR * 0.72 : (nd.type === 'tree' ? nd.hitR * 0.88 : nd.hitR * 0.82));
+      colliders.push({ x: nd.x, z: nd.z, r: rr, tall: nd.type === 'tree' });
+    });
+    DECOR.forEach(function (d) {
+      var r = DECOR_R[d.m];
+      if (r) colliders.push({ x: d.p[0], z: d.p[2], r: r, tall: false });
+    });
+    DECOR_TREES.forEach(function (d) {
+      colliders.push({ x: d.p[0], z: d.p[2], r: 0.46, tall: true });
+    });
+  }
 
   function makeBerryCluster() {
     var g = new THREE.Group();
@@ -2855,6 +2917,9 @@
   burnHit.userData = { kind: 'burn' };
   scene.add(burnHit);
 
+  // v7: 충돌 원 목록 만들기 (노드·장식·모닥불 등이 모두 만들어진 뒤)
+  buildColliders();
+
   // ───────────────────────── 카메라·화면 크기 ─────────────────────────
   function resize() {
     var w = stageEl.clientWidth || window.innerWidth;
@@ -2866,6 +2931,8 @@
     var ht = $('#hud-top').getBoundingClientRect().bottom;
     var hb = $('#hud-bottom').getBoundingClientRect().top;
     if (hb > ht + 80) { bandTop = ht; bandBottom = hb; }
+    // v7: 조이스틱·웅크리기·상호작용 버튼은 하단 HUD 바로 위 무대 모서리에 놓는다
+    try { stageEl.style.setProperty('--band-b', Math.max(0, Math.round(h - bandBottom)) + 'px'); } catch (e) {}
     var band = Math.max(0.18, (bandBottom - bandTop) / h);
     var z = Math.max(1, Math.min(1.5, 0.58 / band));
     [['home', camHome], ['battle', camBattle]].forEach(function (pair) {
@@ -2926,7 +2993,7 @@
     burnAmt = 0; burnGoal = 1;
     nodes.forEach(function (n) { n.enabled = false; });
     removeOpeningTag();
-    camGoal = camOpenFar; camRate = 6;
+    camMode = 'opening'; camGoal = camOpenFar; camRate = 6;
     camCur.pos.copy(camOpenFar.pos); camCur.look.copy(camOpenFar.look);
     renderHud();
 
@@ -2968,7 +3035,8 @@
     removeOpeningTag();
     app.classList.remove('opening');
     nodes.forEach(function (n) { n.enabled = true; });
-    camGoal = camHome; camRate = 2.4;
+    camMode = 'follow'; camRate = 2.2;    // v7: 타는 나무 구도에서 사람을 따라가는 3인칭으로 부드럽게 돌아온다
+    placePlayerAtCamp(state.camp, false);
     burnGoal = 0;                     // 숯만 남는다
     fireBurst = 1;
     fireVis = 0.15;
@@ -3168,7 +3236,7 @@
     $('#intent').hidden = false;
     $('#battle-log').innerHTML = '';
     app.classList.add('in-battle');
-    camGoal = camBattle; camRate = 4.5;
+    camMode = 'battle'; camGoal = camBattle; camRate = 4.5;
     showRabbit(true, battle.b.kind);
     nodes.forEach(function (n) { n.enabled = false; });
     var E = C.enemyData(battle.b.kind);
@@ -3257,7 +3325,7 @@
     battle.active = false; battle.busy = false; battle.b = null;
     $('#battle').hidden = true;
     app.classList.remove('in-battle');
-    camGoal = camHome; camRate = 4.5;
+    camMode = 'follow'; camRate = 4.5;    // v7: 전투 구도에서 3인칭 따라가는 카메라로 복귀
     showRabbit(false);
     nodes.forEach(function (n) { n.enabled = true; });
     renderHud();
@@ -3270,10 +3338,9 @@
     if (battle.active) addLog('system', '모닥불이 꺼져 버렸다…');
   }
 
-  // v3: 지금 있는 거점의 사람 위치 (3D)
+  // v3: 지금 있는 거점의 사람 위치 (3D) — v7: 자유 이동 좌표(player)를 따른다
   function charPosV(h) {
-    var cp = state.camp === 'outpost' ? OUTPOST_CHAR_POS : CHAR_POS;
-    return new THREE.Vector3(cp.x, h, cp.z);
+    return new THREE.Vector3(player.x, h, player.z);
   }
 
   // ───────────────────────── v1: 회복 포션 먹기 · 탈진 조우(죽은 척) ─────────────────────────
@@ -3357,14 +3424,292 @@
     startHunt();
   }
 
+  // ───────────────────────── v7: 자유 이동 · 3인칭 카메라 · 근처 상호작용 ─────────────────────────
+  function controlsAllowed() {
+    if (dead3d || battle.active || opening.active) return false;
+    if (!state.tribe || !state.opened) return false;
+    if (anyModalOpen()) return false;
+    var enc = document.getElementById('modal-encounter');
+    if (enc && !enc.hidden) return false;
+    var ts = document.getElementById('tribe-select');
+    if (ts && !ts.hidden) return false;
+    return true;
+  }
+  function canFreeMove() {
+    return controlsAllowed() && !gatherState && !state.crawling && camMode !== 'battle' && camMode !== 'opening';
+  }
+  function wrapAngle(a) { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; }
+  function collideCircle(cx, cz, r) {
+    var dx = player.x - cx, dz = player.z - cz;
+    var minD = r + PLAYER_R;
+    var d2 = dx * dx + dz * dz;
+    if (d2 >= minD * minD) return;
+    var d = Math.sqrt(d2);
+    if (d < 1e-4) { dx = 1; dz = 0; d = 1; }
+    player.x = cx + dx / d * minD;
+    player.z = cz + dz / d * minD;
+  }
+  function resolvePlayer() {
+    for (var pass = 0; pass < 2; pass++) {
+      for (var i = 0; i < colliders.length; i++) collideCircle(colliders[i].x, colliders[i].z, colliders[i].r);
+      // 전진 거점 천막은 지을 때만 — 반경 0.55(+0.30)로 잡아 도착 좌표 OUTPOST_CHAR_POS 가 밖이 되게 한다
+      if (C.outpostBuilt(state)) collideCircle(OUTPOST_POS.x, OUTPOST_POS.z - 0.05, 0.55);
+    }
+    var bx = player.x - BOUND_C.x, bz = player.z - BOUND_C.z;
+    var bd = Math.sqrt(bx * bx + bz * bz);
+    if (bd > BOUND_R) { player.x = BOUND_C.x + bx / bd * BOUND_R; player.z = BOUND_C.z + bz / bd * BOUND_R; }
+  }
+
+  // 거점 도착 좌표(CHAR_POS / OUTPOST_CHAR_POS, x = -1.95)로 옮기고 카메라를 새 거점의 3인칭 시점으로 맞춘다
+  function placePlayerAtCamp(camp, snapCam) {
+    var a = arrivalFor(camp === 'outpost' ? 'outpost' : 'home');
+    player.x = a.x; player.z = a.z; player.yaw = a.yaw;
+    player.vx = 0; player.vz = 0; player.speed = 0; player.moveAmt = 0; player.runAmt = 0; player.crouchAmt = 0;
+    player.crouch = false;
+    playerCamp = state.camp === 'outpost' ? 'outpost' : 'home';
+    camYaw = a.camYaw; camPitch = FOLLOW_PITCH;
+    charGroup.position.x = player.x; charGroup.position.z = player.z;
+    charGroup.rotation.y = player.yaw;
+    if (charDecal) { charDecal.position.x = player.x; charDecal.position.z = player.z; }
+    updateCrouchUI();
+    if (gatherState) { gatherState = null; var ge = $('#gather'); if (ge) ge.hidden = true; }
+    if (snapCam && camMode === 'follow') {
+      updateFollowGoal();
+      camCur.pos.copy(followGoal.pos); camCur.look.copy(followGoal.look);
+      camera.position.copy(camCur.pos); camera.lookAt(camCur.look);
+    }
+  }
+
+  function updateFollowGoal() {
+    var aspect = camera.aspect || 0.5;
+    var mul = Math.max(1, Math.min(1.4, 0.66 / aspect));      // 세로 화면(폰)에선 조금 더 뒤에서
+    var d = FOLLOW_DIST * mul;
+    var cp = Math.cos(camPitch), sp = Math.sin(camPitch);
+    var fx = -Math.sin(camYaw), fz = -Math.cos(camYaw);
+    var lx = player.x + fx * 0.55, ly = FOLLOW_LOOK_H, lz = player.z + fz * 0.55;
+    var dx = Math.sin(camYaw) * cp, dy = sp, dz = Math.cos(camYaw) * cp;
+    // 나무·바위에 카메라가 파묻히면 사람 쪽으로 당긴다
+    var k = 1;
+    for (var it = 0; it < 4; it++) {
+      var cx = lx + dx * d * k, cz = lz + dz * d * k, blocked = false;
+      for (var i = 0; i < colliders.length; i++) {
+        var c = colliders[i];
+        if (!c.tall) continue;
+        var qx = cx - c.x, qz = cz - c.z, rr = c.r + 0.4;
+        if (qx * qx + qz * qz < rr * rr) { blocked = true; break; }
+      }
+      if (!blocked) break;
+      k *= 0.76;
+    }
+    if (k < 0.34) k = 0.34;
+    var px = lx + dx * d * k, py = ly + dy * d * k, pz = lz + dz * d * k;
+    if (py < 0.62) py = 0.62;
+    var bx = px - BOUND_C.x, bz = pz - BOUND_C.z, bd = Math.sqrt(bx * bx + bz * bz);
+    if (bd > CAM_BOUND_R) { px = BOUND_C.x + bx / bd * CAM_BOUND_R; pz = BOUND_C.z + bz / bd * CAM_BOUND_R; }
+    followGoal.pos.set(px, py, pz);
+    followGoal.look.set(lx, ly, lz);
+  }
+
+  function updatePlayer(dt) {
+    var canMove = canFreeMove();
+    var ix = 0, iy = 0, wantRun = false, stickMag = 0;
+    if (canMove) {
+      var j = input.joy;
+      if (j.active) { ix += j.x; iy += j.y; stickMag = j.mag; }
+      var k = input.keys;
+      var kx = (k['d'] || k['arrowright'] ? 1 : 0) - (k['a'] || k['arrowleft'] ? 1 : 0);
+      var ky = (k['w'] || k['arrowup'] ? 1 : 0) - (k['s'] || k['arrowdown'] ? 1 : 0);
+      if (kx || ky) { ix += kx; iy += ky; }
+      if (k['shift']) wantRun = true;
+    }
+    var len = Math.sqrt(ix * ix + iy * iy);
+    if (len > 1) { ix /= len; iy /= len; len = 1; }
+    var dead = 0.14;
+    var moving = canMove && len > dead;
+    var running = moving && !player.crouch && (wantRun || stickMag > 0.86);
+    var sp = player.crouch ? CROUCH_SPEED : (running ? RUN_SPEED : WALK_SPEED);
+    var kk = moving ? (len - dead) / (1 - dead) : 0;
+    // 카메라가 보는 방향 기준: 위 = 화면 안쪽(멀어지는 쪽), 오른쪽 = 화면 오른쪽
+    var fx = -Math.sin(camYaw), fz = -Math.cos(camYaw);
+    var rx = Math.cos(camYaw), rz = -Math.sin(camYaw);
+    var mx = fx * iy + rx * ix, mz = fz * iy + rz * ix;
+    var ml = Math.sqrt(mx * mx + mz * mz);
+    var tvx = 0, tvz = 0;
+    if (moving && ml > 1e-4) { tvx = mx / ml * sp * kk; tvz = mz / ml * sp * kk; }
+    var acc = 1 - Math.exp(-dt * (moving ? 11 : 14));
+    player.vx += (tvx - player.vx) * acc;
+    player.vz += (tvz - player.vz) * acc;
+    if (canMove) { player.x += player.vx * dt; player.z += player.vz * dt; }
+    else { player.vx *= 0.6; player.vz *= 0.6; }
+    resolvePlayer();
+    player.speed = Math.sqrt(player.vx * player.vx + player.vz * player.vz);
+    player.moveAmt += (Math.min(1, player.speed / WALK_SPEED) - player.moveAmt) * (1 - Math.exp(-dt * 10));
+    player.runAmt += ((running ? 1 : 0) - player.runAmt) * (1 - Math.exp(-dt * 8));
+    player.crouchAmt += ((player.crouch ? 1 : 0) - player.crouchAmt) * (1 - Math.exp(-dt * 12));
+    if (player.speed > 0.25) {
+      var ty = Math.atan2(player.vx, player.vz);
+      player.yaw += wrapAngle(ty - player.yaw) * (1 - Math.exp(-dt * 11));
+      walkPhase += dt * (4.0 + player.speed * 3.4);
+    } else if (player.moveAmt < 0.02) {
+      player.moveAmt = 0;
+    }
+  }
+
+  // 가까이 간 상호작용 대상 (가장 가까운 하나) — 채집 노드 · 모닥불 · 전진 거점 · 작업대
+  function computeNear() {
+    if (!controlsAllowed() || !state.opened) return null;
+    if (camMode === 'battle' || camMode === 'opening') return null;
+    var best = null, bestD = 1e9;
+    for (var i = 0; i < nodes.length; i++) {
+      var n = nodes[i];
+      if (!n.enabled || !n.present) continue;
+      if (n.far) continue;   // v7: 화면 밖으로 숨긴 말풍선의 노드는 상호작용 후보에서도 뺀다(보이지 않는 대상에 버튼이 뜨지 않게)
+      var ddx = n.pos.x - player.x, ddz = n.pos.z - player.z;
+      var d = Math.sqrt(ddx * ddx + ddz * ddz);
+      if (d <= 2.5 && d < bestD) { bestD = d; best = { kind: 'node', node: n, label: '채집', ico: n.def.icon }; }
+    }
+    var fdx = FIRE_POS.x - player.x, fdz = FIRE_POS.z - player.z;
+    var df = Math.sqrt(fdx * fdx + fdz * fdz);
+    if (state.camp === 'home') {
+      if (df <= 2.7 && df < bestD) { bestD = df; best = { kind: 'fire', label: '불씨', ico: '🔥' }; }
+    } else if (df <= 2.6 && df < bestD) { bestD = df; best = { kind: 'fireTravel', label: '이동', ico: '🏕️' }; }
+    if (C.outpostBuilt(state)) {
+      var odx = OUTPOST_POS.x - player.x, odz = OUTPOST_POS.z - player.z;
+      var dout = Math.sqrt(odx * odx + odz * odz);
+      if (dout <= 2.7 && dout < bestD) {
+        bestD = dout;
+        best = state.camp === 'outpost' ? { kind: 'outpostFire', label: '불씨', ico: '🔥' } : { kind: 'outpost', label: '이동', ico: '⛺' };
+      }
+    }
+    var wdx = -1.72 - player.x, wdz = 1.5 - player.z;
+    var db = Math.sqrt(wdx * wdx + wdz * wdz);
+    if (db <= 2.4 && db < bestD) { bestD = db; best = { kind: 'bench', label: '제작', ico: '🔨' }; }
+    return best;
+  }
+
+  function doInteract() {
+    var c = curNear;
+    if (!c || !controlsAllowed()) return;
+    if (c.kind === 'node') { if (c.node.enabled && c.node.present) startGather(c.node); }
+    else if (c.kind === 'fire') { if (state.opened) openFireModal(); }
+    else if (c.kind === 'bench') openCraft();
+    else if (c.kind === 'outpost' || c.kind === 'fireTravel') campTravel();
+    else if (c.kind === 'outpostFire') { if (C.outpostBuilt(state)) openFireModal(); }
+  }
+
+  var touchCtlEl = document.getElementById('touch-ctl');
+  var joyEl = document.getElementById('joy-zone'), joyKnob = document.getElementById('joy-knob');
+  var crouchBtn = document.getElementById('btn-crouch'), interactBtn = document.getElementById('btn-interact');
+  var ctlShown = null, interactKey = '', campTagNear = false;
+  function updateCrouchUI() {
+    if (!crouchBtn) return;
+    crouchBtn.classList.toggle('on', player.crouch);
+    crouchBtn.setAttribute('aria-pressed', player.crouch ? 'true' : 'false');
+    var ct = document.getElementById('crouch-txt');
+    if (ct) ct.textContent = player.crouch ? '웅크림' : '웅크리기';
+  }
+  function setCrouch(on) { player.crouch = !!on; updateCrouchUI(); }
+  function updateControlsUI() {
+    var show = controlsAllowed();
+    if (ctlShown !== show) {
+      ctlShown = show;
+      if (touchCtlEl) touchCtlEl.classList.toggle('off', !show);
+      if (!show && input.joy.active) joyReset();
+      if (!show) { curNear = null; }
+    }
+    var c = curNear;
+    var key = c ? (c.kind + '|' + c.ico + '|' + c.label + '|' + (c.node ? c.node.id : '')) : '';
+    if (key !== interactKey) {
+      interactKey = key;
+      if (c && interactBtn) {
+        var ii = document.getElementById('interact-ico'), it = document.getElementById('interact-txt');
+        if (ii) ii.textContent = c.ico;
+        if (it) it.textContent = c.label;
+        interactBtn.hidden = false;
+      } else if (interactBtn) interactBtn.hidden = true;
+    }
+    for (var i = 0; i < nodes.length; i++) {
+      var n = nodes[i];
+      var near = !!(c && c.kind === 'node' && c.node === n);
+      if (n.near !== near) { n.near = near; n.tag.classList.toggle('near', near); }
+    }
+    var cn = !!(c && (c.kind === 'outpost' || c.kind === 'fireTravel'));
+    if (cn !== campTagNear) { campTagNear = cn; if (campTag) campTag.classList.toggle('near', cn); }
+  }
+
+  // ── 왼쪽 조이스틱 (터치·마우스 드래그) ──
+  var JOY_R = 36;   // 손잡이가 움직일 수 있는 반경(px)
+  function joyUpdate(ev) {
+    var r = joyEl.getBoundingClientRect();
+    var dx = ev.clientX - (r.left + r.width / 2), dy = ev.clientY - (r.top + r.height / 2);
+    var len = Math.sqrt(dx * dx + dy * dy);
+    var mag = Math.min(1, len / JOY_R);
+    if (len > JOY_R) { dx = dx / len * JOY_R; dy = dy / len * JOY_R; }
+    joyKnob.style.transform = 'translate(' + dx.toFixed(1) + 'px,' + dy.toFixed(1) + 'px)';
+    input.joy.x = dx / JOY_R; input.joy.y = -dy / JOY_R; input.joy.mag = mag;
+  }
+  function joyReset() {
+    input.joy.active = false; input.joy.id = null; input.joy.x = 0; input.joy.y = 0; input.joy.mag = 0;
+    if (joyKnob) joyKnob.style.transform = 'translate(0px,0px)';
+    if (joyEl) joyEl.classList.remove('active');
+  }
+  if (joyEl) {
+    joyEl.addEventListener('pointerdown', function (ev) {
+      if (!canFreeMove()) return;
+      ev.preventDefault();
+      input.joy.active = true; input.joy.id = ev.pointerId;
+      joyEl.classList.add('active');
+      try { joyEl.setPointerCapture(ev.pointerId); } catch (e) {}
+      joyUpdate(ev);
+    });
+    joyEl.addEventListener('pointermove', function (ev) {
+      if (!input.joy.active || input.joy.id !== ev.pointerId) return;
+      ev.preventDefault();
+      joyUpdate(ev);
+    });
+    ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(function (t) {
+      joyEl.addEventListener(t, function (ev) { if (input.joy.id === ev.pointerId) joyReset(); });
+    });
+  }
+  if (crouchBtn) crouchBtn.addEventListener('click', function () { if (controlsAllowed()) setCrouch(!player.crouch); });
+  if (interactBtn) interactBtn.addEventListener('click', function () { doInteract(); });
+
+  // ── 키보드: WASD·방향키 이동 · Shift 달리기 · C 웅크리기 · E/Space 상호작용 ──
+  var MOVE_KEYS = { w: 1, a: 1, s: 1, d: 1, arrowup: 1, arrowdown: 1, arrowleft: 1, arrowright: 1, shift: 1 };
+  function keyName(ev) {
+    if (ev.code === 'Space') return ' ';
+    return (ev.key || '').toLowerCase();
+  }
+  window.addEventListener('keydown', function (ev) {
+    var k = keyName(ev);
+    if (MOVE_KEYS[k]) {
+      if (controlsAllowed()) { input.keys[k] = true; if (k !== 'shift') ev.preventDefault(); }
+      return;
+    }
+    if (k === 'c' || k === 'e' || k === ' ') {
+      if (!controlsAllowed() || ev.repeat) return;
+      var ae = document.activeElement;
+      var onBtn = ae && ae !== document.body && (ae.tagName === 'BUTTON' || ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA');
+      if (k === 'c') { setCrouch(!player.crouch); return; }
+      if (onBtn && k === ' ') return;   // 포커스된 버튼은 Space 로 누르게 둔다
+      if (curNear) { doInteract(); ev.preventDefault(); }
+    }
+  });
+  window.addEventListener('keyup', function (ev) {
+    var k = keyName(ev);
+    if (MOVE_KEYS[k]) input.keys[k] = false;
+  });
+  window.addEventListener('blur', function () { input.keys = {}; if (input.joy.active) joyReset(); });
+
   // ───────────────────────── 입력 ─────────────────────────
   var raycaster = new THREE.Raycaster();
   var ndc = new THREE.Vector2();
-  canvas.addEventListener('pointerdown', function (ev) {
+  var drag = { id: null, x: 0, y: 0, moved: 0, t0: 0 };
+  function canvasTapAt(clientX, clientY) {
     if (battle.active || anyModalOpen()) return;
     var rect = canvas.getBoundingClientRect();
-    ndc.x = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
-    ndc.y = -((ev.clientY - rect.top) / rect.height) * 2 + 1;
+    ndc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    ndc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
     raycaster.setFromCamera(ndc, camera);
     var targets = hitMeshes.concat(opening.active ? [burnHit] : []);
     var hits = raycaster.intersectObjects(targets, false);
@@ -3395,7 +3740,31 @@
       if (opening.active && opening.phase === 'ember') collectEmberAction();
       else if (opening.active && opening.phase === 'storm') toast('⚡ 번개가 내리치고 있다!');
     }
+  }
+  // v7: 무대를 끌면(조이스틱·버튼 바깥) 카메라를 360° 돌리고, 짧게 누르면 기존처럼 탭 상호작용
+  canvas.addEventListener('pointerdown', function (ev) {
+    if (drag.id !== null) return;
+    drag.id = ev.pointerId; drag.x = ev.clientX; drag.y = ev.clientY; drag.moved = 0; drag.t0 = performance.now();
+    try { canvas.setPointerCapture(ev.pointerId); } catch (e) {}
   });
+  canvas.addEventListener('pointermove', function (ev) {
+    if (drag.id !== ev.pointerId) return;
+    var dx = ev.clientX - drag.x, dy = ev.clientY - drag.y;
+    drag.x = ev.clientX; drag.y = ev.clientY;
+    drag.moved += Math.abs(dx) + Math.abs(dy);
+    if (drag.moved > 6 && camMode === 'follow' && controlsAllowed()) {
+      var sens = ev.pointerType === 'mouse' ? 0.0062 : 0.0076;
+      camYaw -= dx * sens;
+      camPitch = Math.max(CAM_PITCH_MIN, Math.min(CAM_PITCH_MAX, camPitch + dy * sens * 0.8));
+    }
+  });
+  canvas.addEventListener('pointerup', function (ev) {
+    if (drag.id !== ev.pointerId) return;
+    drag.id = null;
+    try { canvas.releasePointerCapture(ev.pointerId); } catch (e) {}
+    if (drag.moved <= 6 && performance.now() - drag.t0 < 700) canvasTapAt(ev.clientX, ev.clientY);
+  });
+  canvas.addEventListener('pointercancel', function (ev) { if (drag.id === ev.pointerId) drag.id = null; });
 
   $('#btn-help').addEventListener('click', function () { if (!battle.active) openModal('#modal-help'); });
   $('#btn-reset').addEventListener('click', function () { if (!battle.active) openModal('#modal-reset'); });
@@ -3472,6 +3841,8 @@
     nodes.forEach(function (n) { n.present = true; n.respawnAt = 0; n.vis = 0; });
     fireVis = 0; fireBurst = 0; burnAmt = 0;
     if (charAxe) charAxe.visible = false;
+    camMode = 'follow';                 // v7: 초기화 뒤 사람을 본 거점 도착 자리로
+    placePlayerAtCamp('home', true);
     showCraftTab('weapon');
     applyWeatherClass(state.weather);
     renderHud();
@@ -3502,7 +3873,17 @@
       var n = nodes[i];
       if (n.tagOff) continue;
       var p = projectToStage(n.anchor);
-      items.push({ el: n.tag, x: Math.max(26, Math.min(Wp - 26, p.x)), y: Math.max(minY, Math.min(maxY, p.y)) });
+      // v7: 3인칭 가까운 시점 — 카메라 뒤이거나 화면 밖으로 한참 벗어난 노드 말풍선은 숨긴다(가장자리에 몰리지 않게)
+      var vx = n.anchor.x - camera.position.x, vz = n.anchor.z - camera.position.z;
+      var fwd = (camCur.look.x - camCur.pos.x) * vx + (camCur.look.z - camCur.pos.z) * vz;
+      var farN = camMode === 'follow' && (fwd <= 0.05 || p.x < -10 || p.x > Wp + 10 || p.y < -60 || p.y > (stageEl.clientHeight || window.innerHeight) + 60 || (vx * vx + vz * vz) > 169);
+      if (n.far !== farN) { n.far = farN; n.tag.classList.toggle('far', farN); }
+      if (farN) continue;
+      // v7: 아래쪽 조작 줄(조이스틱·웅크리기·상호작용 버튼)과 겹치지 않게 말풍선의 아래 한도를 비워 둔다
+      var tx = Math.max(26, Math.min(Wp - 26, p.x));
+      var pad = ctlShown ? (tx < 150 ? 142 : 88) : 4;
+      var yMax = bandBottom - pad;
+      items.push({ el: n.tag, x: tx, y: Math.max(minY, Math.min(yMax, p.y)), maxY: yMax });
     }
     // v1: 말풍선 겹침 방지 — 위에서부터 46px 이상 떨어뜨린다
     items.sort(function (a, b) { return a.y - b.y; });
@@ -3516,7 +3897,7 @@
           if (Math.abs(placed[q].x - it.x) < 46 && Math.abs(placed[q].y - y) < 46) { y = placed[q].y + 46; moved = true; }
         }
       }
-      if (y > maxY) {
+      if (y > it.maxY) {
         y = it.y; var g2 = 0, up = true;
         while (up && g2++ < 10) {
           up = false;
@@ -3525,7 +3906,7 @@
           }
         }
       }
-      it.y = Math.max(minY, Math.min(maxY, y));
+      it.y = Math.max(minY, Math.min(it.maxY, y));
       placed.push(it);
       it.el.style.transform = 'translate(' + it.x.toFixed(1) + 'px,' + it.y.toFixed(1) + 'px) translate(-50%,-100%)';
     }
@@ -3545,7 +3926,8 @@
         var atOutTag = state.camp === 'outpost';
         var v = atOutTag ? new THREE.Vector3(FIRE_POS.x, 1.25, FIRE_POS.z) : new THREE.Vector3(OUTPOST_POS.x, 0.9, OUTPOST_POS.z);
         var pc = projectToStage(v);
-        campTag.style.transform = 'translate(' + Math.max(44, Math.min(Wp - 44, pc.x)).toFixed(1) + 'px,' + Math.max(minY, Math.min(maxY, pc.y)).toFixed(1) + 'px) translate(-50%,-100%)';
+        var campMaxY = bandBottom - (ctlShown ? 88 : 4);
+        campTag.style.transform = 'translate(' + Math.max(44, Math.min(Wp - 44, pc.x)).toFixed(1) + 'px,' + Math.max(minY, Math.min(campMaxY, pc.y)).toFixed(1) + 'px) translate(-50%,-100%)';
         var ct = $('#camp-tag-text');
         if (ct) ct.textContent = atOutTag ? '본 거점으로' : '전진 거점';
         var ci = campTag.querySelector('.ci');
@@ -3559,7 +3941,10 @@
   function tick(now) {
     if (dead3d) return;   // v5: WebGL 문맥 손실 → 2.5D 폴백으로 넘어갔으면 3D 루프를 멈춘다
     requestAnimationFrame(tick);
-    var dt = Math.min(0.05, Math.max(0.001, (now - lastT) / 1000));
+    var rawDt = (now - lastT) / 1000;
+    var dt = Math.min(0.05, Math.max(0.001, rawDt));
+    // v7: 카메라 보간만은 실제 경과 시간을 따른다 — 느린 기기(헤드리스 SwiftShader 2fps 등)에서도 카메라가 제때 자리를 잡는다
+    var camDt = Math.min(0.4, Math.max(0.001, rawDt));
     lastT = now;
     var t = now / 1000;
 
@@ -3578,8 +3963,15 @@
       renderHud();   // 불씨 경고/다음 할 일 안내도 함께 갱신
     }
 
+    // 1.5) v7: 자유 이동 · 근처 상호작용 · 따라가는 카메라
+    if (playerCamp !== state.camp) placePlayerAtCamp(state.camp, camMode === 'follow');
+    updatePlayer(dt);
+    curNear = computeNear();
+    updateControlsUI();
+    if (camMode === 'follow') { updateFollowGoal(); camGoal = followGoal; camRate = 7.5; }
+
     // 2) 카메라
-    var ck = 1 - Math.exp(-dt * camRate);
+    var ck = 1 - Math.exp(-camDt * camRate);
     camCur.pos.lerp(camGoal.pos, ck);
     camCur.look.lerp(camGoal.look, ck);
     camera.position.copy(camCur.pos);
@@ -3638,10 +4030,9 @@
 
     // 5) 사람·토끼 연출
     var moodNow = C.hpMood(state.hp, C.maxHpOf(state));
-    // v3: 지금 있는 거점에 따라 사람 자리가 바뀐다 + 전진 거점 보이기
+    // v7: 사람 자리는 자유 이동 좌표(player) — 거점 이동 때는 placePlayerAtCamp 가 도착 좌표로 옮긴다
     var atOutpost = state.camp === 'outpost';
-    var cpNow = atOutpost ? OUTPOST_CHAR_POS : CHAR_POS;
-    charGroup.position.x = cpNow.x; charGroup.position.z = cpNow.z;
+    charGroup.position.x = player.x; charGroup.position.z = player.z;
     outpostGroup.visible = C.outpostBuilt(state);
     if (outpostGroup.visible) {
       var outK = state.opened ? (atOutpost ? Math.min(1, state.fire / D.fire.max) : Math.min(1, state.fire / D.fire.max) * 0.42) : 0;
@@ -3655,27 +4046,48 @@
       charGroup.rotation.z = -1.22 + Math.sin(t * 3.6) * 0.05;
       charGroup.rotation.x = 0;
       charGroup.scale.y = 1.12;
+      charGroup.scale.x = charGroup.scale.z = 1.12;
+      charRig.legL.rotation.x = 0; charRig.legR.rotation.x = 0; charRig.armL.rotation.x = 0; charRig.armR.rotation.x = 0;
     } else {
       // v2: 다칠수록(지침→숨 참→위태로움) 자세가 굽고 내려앉는다
       // v5: 호흡 + 채집 동작(도끼질·움켜쥐기·쪼그리기) + 채집 대상을 바라보기
+      // v7: 걷기(팔다리 흔들기·가벼운 바운스) / 달리기(큰 스윙·상체 숙임) / 웅크리기(낮고 느린 자세)
       var gn = gatherState ? gatherState.node : null;
       var gt = gn ? gn.type : '';
       var chopping = !!gn && (gt === 'tree' || gt === 'rock' || gt === 'farrock');
       var crouching = !!gn && !chopping;
       var breath = Math.sin(t * 1.9);
-      charGroup.position.y = breath * 0.012 - moodNow.hunch * 0.05 - (crouching ? 0.1 : 0);
-      charGroup.rotation.x = moodNow.hunch * 0.26 + (chopping ? 0.16 + Math.sin(now * 0.013) * 0.07 : 0) + (crouching ? 0.2 : 0);
-      charGroup.scale.y = 1.12 * (1 - moodNow.hunch * 0.05) * (1 + 0.014 * breath) * (crouching ? 0.93 : 1);
-      charGroup.scale.x = charGroup.scale.z = 1.12 * (1 + 0.01 * breath);
-      var wantYaw = gn ? Math.atan2(gn.pos.x - cpNow.x, gn.pos.z - cpNow.z) : -0.3;
+      var mv = gn ? 0 : player.moveAmt;          // 이동 0..1
+      var rk = gn ? 0 : player.runAmt;           // 달리기 0..1
+      var ckC = gn ? 0 : player.crouchAmt;       // 웅크림 0..1
+      var swing = Math.sin(walkPhase);
+      var legA = swing * (0.42 + 0.42 * rk) * mv;
+      var armA = swing * (0.34 + 0.40 * rk) * mv;
+      var bounce = Math.abs(Math.cos(walkPhase)) * (0.022 + 0.04 * rk) * mv;
+      charGroup.position.y = breath * 0.012 - moodNow.hunch * 0.05 - (crouching ? 0.1 : 0) + bounce;
+      charGroup.rotation.x = moodNow.hunch * 0.26 + (chopping ? 0.16 + Math.sin(now * 0.013) * 0.07 : 0) + (crouching ? 0.2 : 0)
+        + ckC * 0.30 + rk * 0.17 * mv;
+      charGroup.scale.y = 1.12 * (1 - moodNow.hunch * 0.05) * (1 + 0.014 * breath) * (crouching ? 0.93 : 1) * (1 - 0.20 * ckC);
+      charGroup.scale.x = charGroup.scale.z = 1.12 * (1 + 0.01 * breath) * (1 + 0.03 * ckC);
+      // 팔다리(관절 피벗) — 걷기·달리기 스윙, 웅크리면 낮게 접고, 채집하면 그 동작에 맞춘다
+      var legLx = legA, legRx = -legA, armLx = -armA, armRx = armA;
+      if (chopping) { armLx = 0; armRx = 0; }
+      if (crouching) { legLx = -0.28; legRx = 0.28; armLx = -0.55; armRx = -0.45; }
+      if (ckC > 0.001) {
+        legLx = legLx * (1 - 0.45 * ckC) - 0.40 * ckC; legRx = legRx * (1 - 0.45 * ckC) - 0.40 * ckC;
+        armLx = armLx * (1 - 0.30 * ckC) - 0.16 * ckC; armRx = armRx * (1 - 0.30 * ckC) - 0.16 * ckC;
+      }
+      charRig.legL.rotation.x = legLx; charRig.legR.rotation.x = legRx;
+      charRig.armL.rotation.x = armLx; charRig.armR.rotation.x = armRx;
+      var wantYaw = gn ? Math.atan2(gn.pos.x - player.x, gn.pos.z - player.z) : player.yaw;
       var dyaw = wantYaw - charGroup.rotation.y;
       while (dyaw > Math.PI) dyaw -= Math.PI * 2;
       while (dyaw < -Math.PI) dyaw += Math.PI * 2;
-      charGroup.rotation.y += dyaw * (1 - Math.exp(-dt * (gn ? 6 : 3)));
+      charGroup.rotation.y += dyaw * (1 - Math.exp(-dt * (gn ? 8 : 12)));
       if (charFx.hit > 0) {
         charGroup.rotation.z = Math.sin(t * 50) * 0.08 * charFx.hit;
         charFx.hit = Math.max(0, charFx.hit - dt * 2.5);
-      } else charGroup.rotation.z = Math.sin(t * 2.0) * 0.035 * moodNow.hunch;
+      } else charGroup.rotation.z = Math.sin(t * 2.0) * 0.035 * moodNow.hunch + Math.sin(walkPhase) * 0.03 * mv;
       if (charAxe && charAxe.visible) {
         var sw = chopping ? (0.55 + Math.sin(now * 0.013) * 0.95) : 0;
         charAxe.rotation.z += (-0.5 + sw - charAxe.rotation.z) * (1 - Math.exp(-dt * 14));
@@ -3683,7 +4095,7 @@
       }
     }
     if (charDecal) {
-      charDecal.position.x = cpNow.x; charDecal.position.z = cpNow.z;
+      charDecal.position.x = player.x; charDecal.position.z = player.z;
       charDecal.material.opacity = state.crawling ? 0.28 : 0.55;
     }
     if (outpostDecal) outpostDecal.visible = outpostGroup.visible;
@@ -3767,14 +4179,15 @@
 
   // ───────────────────────── 시작 ─────────────────────────
   if (charAxe) charAxe.visible = state.axeEquipped;
+  placePlayerAtCamp(state.camp, true);   // v7: 도착 좌표·3인칭 카메라 초기 자세
   if (!state.tribe) {
     // v3: 첫 실행 — 종족을 고르면 거점이 열린다 (고르기 전까지는 첫 장면을 시작하지 않는다)
     burnTree.visible = true; burnFlames.visible = false; burnGoal = 0; burnAmt = 0;
     opening.phase = 'none'; opening.active = false;
     showTribeSelect();
   } else if (state.opened) {
-    camCur.pos.copy(camHome.pos); camCur.look.copy(camHome.look);
-    camGoal = camHome; camRate = 4;
+    camMode = 'follow'; camRate = 4;
+    camGoal = followGoal; camCur.pos.copy(followGoal.pos); camCur.look.copy(followGoal.look);
     fireVis = Math.min(1, state.fire / D.fire.max);
     burnTree.visible = true; burnFlames.visible = false; burnGoal = 0; burnAmt = 0;
     opening.phase = 'done'; opening.active = false;
@@ -3791,13 +4204,20 @@
   window.__TP = {
     renderer: '3d',
     info: function () { return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles, geos: renderer.info.memory.geometries, tex: renderer.info.memory.textures }; },
-    snapView: function () { applyLook(0, 1); camCur.pos.copy(camGoal.pos); camCur.look.copy(camGoal.look); },
-    // v6 검수용: 카메라를 지정 자세로 바로 옮긴다(근접 촬영) — 게임 로직·화면에는 영향 없음
+    snapView: function () {
+      applyLook(0, 1);
+      if (camMode === 'follow') { updateFollowGoal(); camGoal = followGoal; }
+      camCur.pos.copy(camGoal.pos); camCur.look.copy(camGoal.look);
+      camera.position.copy(camCur.pos); camera.lookAt(camCur.look);
+    },
+    // v6 검수용: 카메라를 지정 자세로 바로 옮긴다(근접 촬영) — 게임 로직·화면에는 영향 없음 (v7: camMode='free' 로 따라가기 카메라를 잠시 끈다)
     aim: function (px, py, pz, lx, ly, lz, fov) {
+      camMode = 'free';
       camGoal = { pos: new THREE.Vector3(px, py, pz), look: new THREE.Vector3(lx, ly, lz) };
       camCur.pos.set(px, py, pz); camCur.look.set(lx, ly, lz);
       if (fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
     },
+    follow: function () { camMode = 'follow'; },
     getState: function () { return state; },
     nodes: nodes, startGather: startGather, startHunt: startHunt, act: act,
     camera: camera, openFireModal: openFireModal, openCraft: openCraft,
@@ -3830,6 +4250,27 @@
         waterNormal: !!(springWaterMat && springWaterMat.normalMap), env: !!WATER_ENV,
         rim: rim.intensity, fireK: lookFireK, texsets: Object.keys(NAT_TEXSETS)
       };
-    }
+    },
+    // v7 (검수용 — 읽기 전용)
+    playerInfo: function () {
+      return {
+        x: player.x, z: player.z, yaw: player.yaw, speed: player.speed, moving: player.moveAmt, running: player.runAmt,
+        crouch: player.crouch, crouchAmt: player.crouchAmt, camp: playerCamp,
+        charX: charGroup.position.x, charZ: charGroup.position.z, charRotY: charGroup.rotation.y, charScaleY: charGroup.scale.y,
+        charRotX: charGroup.rotation.x, legL: charRig.legL.rotation.x, armR: charRig.armR.rotation.x
+      };
+    },
+    camInfo: function () {
+      var dxp = camera.position.x - player.x, dzp = camera.position.z - player.z;
+      return {
+        mode: camMode, yaw: camYaw, pitch: camPitch,
+        pos: camera.position.toArray(), look: camCur.look.toArray(), goal: camGoal.pos.toArray(),
+        distH: Math.sqrt(dxp * dxp + dzp * dzp), height: camera.position.y, aspect: camera.aspect
+      };
+    },
+    near: function () { return curNear ? { kind: curNear.kind, label: curNear.label, ico: curNear.ico, node: curNear.node ? curNear.node.id : null } : null; },
+    interact: doInteract, setCrouch: setCrouch,
+    colliders: colliders,
+    v7: function () { return { camMode: camMode, colliders: colliders.length, player: { x: player.x, z: player.z, yaw: player.yaw, crouch: player.crouch, speed: player.speed }, camYaw: camYaw, camPitch: camPitch }; }
   };
 })();
