@@ -1,7 +1,9 @@
 /*
  * 프라이멀 어스 — 첫 조각(v0) 화면·3D 연결.
  *   · 규칙(수치·상태 변화)은 전부 core.js(TPCore)에 있고, 이 파일은 Three.js 무대와 DOM UI를 붙인다.
- *   · 모델은 전부 코드로 만든 로우폴리 도형이다(외부 이미지·모델·음원 없음).
+ *   · v4까지: 모델은 전부 코드로 만든 로우폴리 도형 + 캔버스 절차적 텍스처.
+ *   · v5: assets/models/*.glb(Kenney CC0) · assets/textures/*.jpg(ambientCG CC0)를 로컬에서 불러와
+ *         자연물·소품·지면 질감을 바꾸고, 로드 전·실패 시에는 v4 절차적 모델로 자동 폴백한다.
  *   · 톤: 이른 새벽의 서늘한 안개·차가운 빛 + 모닥불 주위만 따뜻한 주황.
  */
 (function () {
@@ -935,12 +937,98 @@
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;
 
+  // v5: WebGL 문맥이 죽으면(webglcontextlost) 멈추지 않고 Canvas 2.5D 렌더러로 안전하게 넘긴다.
+  var dead3d = false;
+  canvas.addEventListener('webglcontextlost', function (ev) {
+    if (ev && ev.preventDefault) ev.preventDefault();
+    if (dead3d) return;
+    dead3d = true;
+    try { renderer.setAnimationLoop && renderer.setAnimationLoop(null); } catch (e) {}
+    try { renderer.dispose(); } catch (e2) {}
+    try { canvas = makeFreshCanvas(canvas); } catch (e3) {}
+    if (bootCanvas2d()) {
+      if (window.__TP) { try { window.__TP.renderer = '2.5d'; } catch (e4) {} }
+      return;
+    }
+    showWebglError('WebGL 문맥 손실 (context lost)');
+  }, false);
+
   var scene = new THREE.Scene();
   scene.fog = new THREE.Fog(0xa9bdc4, 16, 46);
 
   var MAX_ANISO = 4;
   try { MAX_ANISO = Math.min(4, renderer.capabilities.getMaxAnisotropy()); } catch (e) {}
 
+  // ═════════════════════ v5 CC0 3D 에셋 · PBR 텍스처 ═════════════════════
+  //  · 모델: assets/models/*.glb — Kenney Nature Kit / Survival Kit (CC0, ASSETS-LICENSE.md 참고)
+  //  · 질감: assets/textures/*.jpg — ambientCG 1K-JPG (CC0) Color / NormalGL / Roughness
+  //  · 모든 로드는 비동기이고, 하나라도 실패하면 그 자리는 v4 절차적 모델·캔버스 텍스처가 그대로 남는다.
+  var ASSET_BASE = 'assets/';
+  var assetsState = { total: 0, done: 0, ok: 0, failed: [], ready: false, models: 0, tex: 0 };
+  var MODELS = {};
+  var PBR = {};
+  var pbrLoader = new THREE.TextureLoader();
+  var PBR_DEFS = {
+    ground: { base: 'ground_Ground037', rep: [13, 13] },
+    dirt:   { base: 'dirt_Ground068',   rep: [3.0, 2.4] },
+    rock:   { base: 'rock_Rock064',     rep: [1, 1] },
+    bark:   { base: 'bark_Bark014',     rep: [2, 2] }
+  };
+  function loadTexFile(url, srgb, rep) {
+    return new Promise(function (resolve, reject) {
+      pbrLoader.load(url, function (t) {
+        if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+        t.wrapS = t.wrapT = THREE.RepeatWrapping;
+        if (rep) t.repeat.set(rep[0], rep[1]);
+        t.anisotropy = MAX_ANISO;
+        resolve(t);
+      }, undefined, function (err) { reject(err); });
+    });
+  }
+  function loadPBRSets() {
+    var names = Object.keys(PBR_DEFS);
+    var jobs = [];
+    names.forEach(function (name) {
+      var d = PBR_DEFS[name];
+      var p = Promise.all([
+        loadTexFile(ASSET_BASE + 'textures/' + d.base + '_color.jpg', true, d.rep),
+        loadTexFile(ASSET_BASE + 'textures/' + d.base + '_normal.jpg', false, d.rep),
+        loadTexFile(ASSET_BASE + 'textures/' + d.base + '_rough.jpg', false, d.rep)
+      ]).then(function (arr) {
+        PBR[name] = { color: arr[0], normal: arr[1], rough: arr[2] };
+        assetsState.tex++;
+        return true;
+      }).catch(function () { assetsState.failed.push('tex:' + name); return false; });
+      jobs.push(p);
+    });
+    return Promise.all(jobs);
+  }
+  function applyPBRToMat(material, set, normalScale) {
+    if (!material || !set) return;
+    material.map = set.color;
+    material.normalMap = set.normal;
+    if (material.normalScale && material.normalScale.set) material.normalScale.set(normalScale || 0.9, normalScale || 0.9);
+    material.roughnessMap = set.rough;
+    material.roughness = 1.0;
+    material.needsUpdate = true;
+  }
+  function applyLoadedPBR() {
+    if (PBR.ground) {
+      applyPBRToMat(groundMat, PBR.ground, 0.85);
+      groundMat.color.setHex(0xa8b59b);   // v4의 어스름한 톤에 맞춰 살짝 가라앉힌다
+      groundMat.needsUpdate = true;
+      if (springBankMat) applyPBRToMat(springBankMat, PBR.ground, 0.8);
+    }
+    if (PBR.dirt && dirtMat) {
+      applyPBRToMat(dirtMat, PBR.dirt, 0.9);
+      dirtMat.map = PBR.dirt.color;
+      dirtMat.alphaMap = dirtAlphaTex;
+      dirtMat.color.setHex(0xc4b59d);
+      dirtMat.needsUpdate = true;
+    }
+    if (PBR.rock) { applyPBRToMat(rockMat, PBR.rock, 0.8); applyPBRToMat(rockDarkMat, PBR.rock, 0.8); }
+    if (PBR.bark) { applyPBRToMat(barkMat, PBR.bark, 0.8); applyPBRToMat(barkDarkMat, PBR.bark, 0.8); }
+  }
   // ── 절차적 텍스처 도구: 타일 가능한 값 노이즈(fbm) ──
   function hash2(ix, iy, seed) {
     var h = (Math.imul(ix | 0, 374761393) + Math.imul(iy | 0, 668265263) + Math.imul(seed | 0, 2246822519)) | 0;
@@ -1024,6 +1112,23 @@
   }), [1, 1]);
   dirtTex.wrapS = dirtTex.wrapT = THREE.ClampToEdgeWrapping;
 
+  // v5: PBR 흙 텍스처(Ground068)를 거점 흙바닥에 깔 때 쓰는 알파 — 가장자리 페이드 + 모닥불 자리 퍼짐
+  var dirtAlphaTex = (function () {
+    var t = texFrom(paintCanvas(256, function (u, v) {
+      var dx = u - 0.5, dy = v - 0.5;
+      var r = Math.sqrt(dx * dx + dy * dy) * 2;
+      var n = fbm(u * 6, v * 6, 3, 6, 51);
+      var ash = clamp01(1.15 - r * 2.3);
+      var edge = clamp01((0.97 - r) / 0.42);
+      var a = clamp01(edge * (0.5 + 0.62 * n)) * (1 - ash * 0.35);
+      var c = Math.round(a * 255);
+      return [c, c, c, 255];
+    }), [1, 1]);
+    t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+    t.colorSpace = THREE.NoColorSpace;
+    return t;
+  })();
+
   // ③ 나무껍질 — 세로 골
   var barkTex = texFrom(paintCanvas(128, function (u, v) {
     var groove = fbm(u * 14, v * 2, 3, 14, 5);
@@ -1083,7 +1188,8 @@
   var waterTex = texFrom(paintCanvas(128, function (u, v) {
     var dx = u - 0.5, dy = v - 0.5, r = Math.sqrt(dx * dx + dy * dy);
     var rip = Math.sin(r * 80 + fbm(u * 8, v * 8, 2, 8, 73) * 6) * 0.5 + 0.5;
-    return mix3([26, 68, 92], [88, 150, 172], rip * 0.45 + fbm(u * 6, v * 6, 2, 6, 79) * 0.4);
+    // v5: 형광 파랑 → 자연스러운 흙빛 청록으로 가라앉힘
+    return mix3([24, 50, 58], [92, 128, 132], rip * 0.42 + fbm(u * 6, v * 6, 2, 6, 79) * 0.4);
   }), [1, 1]);
   waterTex.wrapS = waterTex.wrapT = THREE.ClampToEdgeWrapping;
 
@@ -1238,19 +1344,21 @@
   var endGrainMat = new THREE.MeshStandardMaterial({ color: 0xc9a878, roughness: 0.9, flatShading: true });
 
   // ── 땅 ──
-  var ground = new THREE.Mesh(new THREE.CircleGeometry(32, 64), new THREE.MeshStandardMaterial({ map: groundTex, roughness: 1.0, metalness: 0 }));
+  var groundMat = new THREE.MeshStandardMaterial({ map: groundTex, roughness: 1.0, metalness: 0 });
+  var ground = new THREE.Mesh(new THREE.CircleGeometry(32, 64), groundMat);
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
   scene.add(ground);
 
-  var dirt = new THREE.Mesh(new THREE.PlaneGeometry(9.4, 7.4), new THREE.MeshStandardMaterial({ map: dirtTex, transparent: true, depthWrite: false, roughness: 1.0, metalness: 0 }));
+  var dirtMat = new THREE.MeshStandardMaterial({ map: dirtTex, transparent: true, depthWrite: false, roughness: 1.0, metalness: 0 });
+  var dirt = new THREE.Mesh(new THREE.PlaneGeometry(9.4, 7.4), dirtMat);
   dirt.rotation.x = -Math.PI / 2;
   dirt.position.set(0, 0.012, 0.2);
   dirt.receiveShadow = true;
   scene.add(dirt);
 
   // 마른 풀숲(인스턴스) — 채도 낮은 이끼빛·마른 풀빛
-  (function grass() {
+  var grassProc = (function grass() {
     var geo = new THREE.ConeGeometry(0.05, 0.5, 3);
     geo.translate(0, 0.25, 0);
     var m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1.0, flatShading: true });
@@ -1279,6 +1387,7 @@
     mesh.instanceMatrix.needsUpdate = true;
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     scene.add(mesh);
+    return mesh;
   })();
 
   // 먼 기슭 실루엣 (안개에 잠긴 언덕)
@@ -1290,7 +1399,7 @@
   });
 
   // 먼 숲 가장자리(인스턴스 1회 드로우) — 무대 뒤·옆을 채워 세계가 덩그러니 뜨지 않게
-  (function farForest() {
+  var farForestProc = (function farForest() {
     var geo = new THREE.ConeGeometry(0.85, 4.2, 6);
     geo.translate(0, 2.1, 0);
     var m = new THREE.MeshLambertMaterial({ color: 0x2c423c, flatShading: true });
@@ -1314,6 +1423,7 @@
     mesh.count = n;
     mesh.instanceMatrix.needsUpdate = true;
     scene.add(mesh);
+    return mesh;
   })();
 
   // ── 나무 · 바위 · 풀섶 · 샘물 · 열매 빌더 ──
@@ -1388,11 +1498,12 @@
     return shadowOn(g);
   }
   // 샘물(물 채집 노드) · 열매 덤불(열매 채집 노드)
+  var springBankMat = new THREE.MeshStandardMaterial({ map: groundTex, color: 0x9a9384, roughness: 1, flatShading: false });
   function makeSpring(seed) {
     var g = new THREE.Group();
-    var bank = new THREE.Mesh(new THREE.CylinderGeometry(0.88, 1.0, 0.09, 18), new THREE.MeshStandardMaterial({ map: groundTex, color: 0x8f8371, roughness: 1, flatShading: false }));
+    var bank = new THREE.Mesh(new THREE.CylinderGeometry(0.88, 1.0, 0.09, 18), springBankMat);
     bank.position.y = 0.045; g.add(bank);
-    var water = new THREE.Mesh(new THREE.CircleGeometry(0.68, 24), new THREE.MeshStandardMaterial({ map: waterTex, color: 0xdff2ff, emissive: 0x0b2438, emissiveIntensity: 0.8, roughness: 0.25, metalness: 0.05 }));
+    var water = new THREE.Mesh(new THREE.CircleGeometry(0.68, 24), new THREE.MeshStandardMaterial({ map: waterTex, color: 0xa9c6cc, emissive: 0x0a1c26, emissiveIntensity: 0.35, roughness: 0.22, metalness: 0.05 }));
     water.rotation.x = -Math.PI / 2; water.position.y = 0.095; g.add(water);
     for (var i = 0; i < 9; i++) {
       var a = (i / 9) * Math.PI * 2 + seed * 0.4;
@@ -1436,9 +1547,11 @@
 
   var coalsMat = new THREE.MeshBasicMaterial({ color: 0xff6a1f });
   var flameGroup = new THREE.Group();
-  var glowMat, glow, fireLight;
+  var glowMat, glow, fireLight, fireRingProc;
   (function buildFire() {
-    // 돌 테두리
+    // 돌 테두리 (v5: GLB campfire_stones 를 불러오면 그걸로 교체하고 이 절차적 돌무리는 숨긴다)
+    fireRingProc = new THREE.Group();
+    fireGroup.add(fireRingProc);
     for (var i = 0; i < 11; i++) {
       var a = (i / 11) * Math.PI * 2 + 0.15;
       var st = new THREE.Mesh(new THREE.DodecahedronGeometry(0.14 + (i % 3) * 0.022, 0), i % 2 ? rockMat : rockDarkMat);
@@ -1446,7 +1559,7 @@
       st.scale.set(1, 0.74, 1);
       st.rotation.set(i * 0.7, i * 1.3, 0.4);
       st.castShadow = true;
-      fireGroup.add(st);
+      fireRingProc.add(st);
     }
     // 장작 — 가운데로 기댄 통나무 5개 (겉은 껍질, 잘린 단면은 밝은 나무결)
     for (var j = 0; j < 5; j++) {
@@ -1674,9 +1787,11 @@
     rabbit.visible = false;
     scene.add(rabbit);
   })();
+  var rabbitEars = [];
+  rabbit.traverse(function (o) { if (o.userData && o.userData.ear) { o.userData.baseRx = o.rotation.x; rabbitEars.push(o); } });
 
   // ── 작업대(제작 버튼의 3D 설거지) ──
-  (function workbench() {
+  var workbenchProc = (function workbench() {
     var g = new THREE.Group();
     var top = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.12, 0.62), woodMat); top.position.y = 0.46; g.add(top);
     [[-0.45, 0.2], [0.45, 0.2], [-0.45, -0.2], [0.45, -0.2]].forEach(function (p) {
@@ -1691,6 +1806,7 @@
     g.position.set(-1.72, 0, 1.5);
     g.rotation.y = 0.5;
     scene.add(g);
+    return g;
   })();
 
   // ── v3: 전진 거점 (세워졌을 때만 보인다) — 천막 · 작은 모닥불 ──
@@ -1698,26 +1814,31 @@
   var OUTPOST_CHAR_POS = new THREE.Vector3(-1.95, 0, 2.55);
   var outpostGroup = new THREE.Group();
   var outpostFlame = new THREE.Group();
+  var outpostTentProc, outpostRingProc;
   (function buildOutpost() {
+    outpostTentProc = new THREE.Group();
+    outpostRingProc = new THREE.Group();
+    outpostGroup.add(outpostTentProc);
+    outpostGroup.add(outpostRingProc);
     var tentMat = new THREE.MeshStandardMaterial({ map: hideTex, color: 0xba9a74, roughness: 1, flatShading: true });
     var tent = new THREE.Mesh(new THREE.ConeGeometry(0.93, 1.52, 7), tentMat);
-    tent.position.y = 0.76; outpostGroup.add(tent);
+    tent.position.y = 0.76; outpostTentProc.add(tent);
     var door = new THREE.Mesh(new THREE.ConeGeometry(0.33, 0.86, 4), new THREE.MeshStandardMaterial({ color: 0x2c2118, roughness: 1, flatShading: true }));
-    door.position.set(0, 0.43, 0.62); door.rotation.y = Math.PI / 4; outpostGroup.add(door);
+    door.position.set(0, 0.43, 0.62); door.rotation.y = Math.PI / 4; outpostTentProc.add(door);
     [[0.22, 0.1], [-0.22, 0.1]].forEach(function (p) {
       var pole = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.038, 1.95, 6), barkDarkMat);
-      pole.position.set(p[0], 0.86, -0.05); pole.rotation.z = p[0] > 0 ? -0.22 : 0.22; outpostGroup.add(pole);
+      pole.position.set(p[0], 0.86, -0.05); pole.rotation.z = p[0] > 0 ? -0.22 : 0.22; outpostTentProc.add(pole);
     });
     // 깔개(털 담요)
     var bedroll = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.72, 8), new THREE.MeshStandardMaterial({ map: furTex, color: 0xa1896c, roughness: 1, flatShading: true }));
-    bedroll.rotation.z = Math.PI / 2; bedroll.scale.set(1, 1, 0.42); bedroll.position.set(-0.62, 0.06, 0.36); outpostGroup.add(bedroll);
+    bedroll.rotation.z = Math.PI / 2; bedroll.scale.set(1, 1, 0.42); bedroll.position.set(-0.62, 0.06, 0.36); outpostTentProc.add(bedroll);
     // 작은 모닥불
     var fx = 0.95, fz = 0.35;
     for (var i = 0; i < 7; i++) {
       var a = (i / 7) * Math.PI * 2 + 0.2;
       var st = new THREE.Mesh(new THREE.DodecahedronGeometry(0.1 + (i % 2) * 0.015, 0), i % 2 ? rockMat : rockDarkMat);
       st.position.set(fx + Math.cos(a) * 0.3, 0.06, fz + Math.sin(a) * 0.3);
-      st.scale.set(1, 0.75, 1); st.rotation.set(i, i * 0.9, 0.3); outpostGroup.add(st);
+      st.scale.set(1, 0.75, 1); st.rotation.set(i, i * 0.9, 0.3); outpostRingProc.add(st);
     }
     for (var lj = 0; lj < 3; lj++) {
       var la = lj * 2.09 + 0.4;
@@ -1758,6 +1879,7 @@
   var fireSparks = makeParticleSet(30, 0.14, 0xffb055, 0.9, true);
   var burnSparks = makeParticleSet(34, 0.16, 0xff9a3c, 0.9, true);
   var burnSmoke = makeParticleSet(18, 1.15, 0x66727e, 0.3, false);
+  var fireSmoke = makeParticleSet(16, 1.05, 0x8b949c, 0.26, false);
 
   function updateParticleSet(set, origin, height, t, dt, rate, disperse) {
     if (rate <= 0.02) { set.pts.visible = false; return; }
@@ -1773,7 +1895,441 @@
       p[i * 3 + 2] = origin.z + s.jz * spread + Math.sin(s.sw + t * 0.9 + s.ph * 5) * s.rad * (0.3 + s.ph);
     }
     set.geo.attributes.position.needsUpdate = true;
-    set.mat.opacity = Math.min(1, rate) * (set === burnSmoke ? 0.3 : 0.9);
+    set.mat.opacity = Math.min(1, rate) * (set === burnSmoke ? 0.3 : (set === fireSmoke ? 0.24 : 0.9));
+  }
+
+  // ═════════════════════ v5: CC0 모델 로더 · 인스턴싱 · 접지 그림자 · 장식 ═════════════════════
+  //  자연물·소품의 모델 색을 원시 야생 톤(짙은 솔잎·흙·자갈·가죽)으로 다시 입힌다.
+  var MODEL_COLORS = {
+    leafsGreen: 0x44693a, leafsDark: 0x2e5233, leafsFall: 0x8a6a33, grass: 0x627e3f,
+    dirt: 0x6d553c, dirtDark: 0x54412e, wood: 0x5e4530, woodBark: 0x6a5138, woodBarkDark: 0x52402c,
+    woodDark: 0x4c3a28, woodInner: 0xc2a273, woodBirch: 0xcbbd9d,
+    stone: 0x7c8181, stoneDark: 0x5c6161, water: 0x3f7589,
+    colorRed: 0xb23a30, colorRedDark: 0x8d2b25, colorYellow: 0xd6a443, colorPurple: 0x7f6ea6,
+    colorTan: 0xb08a60, colorWhite: 0xd9d3c5, _defaultMat: 0x8e8a80
+  };
+  var MODEL_COLORS_ROCK = { dirt: 0x6e7370, dirtDark: 0x565b58, _defaultMat: 0x80857f, grass: 0x55683a, stone: 0x7c8181, stoneDark: 0x5b605e };
+  var MODEL_COLORS_STRAW = { grass: 0xb39755, leafsGreen: 0xa98f4d, leafsDark: 0x8d7440, leafsFall: 0xb39755 };
+  var _matCache = {};
+  function defaultThemeFor(name) {
+    if (name.indexOf('rock') === 0) return 'rock';
+    if (name === 'grass_b') return 'straw';
+    return 'nature';
+  }
+  function naturalMat(matName, theme) {
+    var key = theme + '|' + matName;
+    if (_matCache[key]) return _matCache[key];
+    var col = MODEL_COLORS[matName] !== undefined ? MODEL_COLORS[matName] : 0x8a8a80;
+    if (theme === 'rock' && MODEL_COLORS_ROCK[matName] !== undefined) col = MODEL_COLORS_ROCK[matName];
+    if (theme === 'straw' && MODEL_COLORS_STRAW[matName] !== undefined) col = MODEL_COLORS_STRAW[matName];
+    var m = new THREE.MeshStandardMaterial({ color: col, roughness: 0.94, metalness: 0.0, flatShading: true });
+    _matCache[key] = m;
+    return m;
+  }
+  //  주의: Object3D.clone() 은 userData 를 JSON 으로 복사하므로 재질 같은 객체는 userData 에 넣지 않는다.
+  //  팔레트 텍스처 재질은 COLORMAP_MATS[name] 에 따로 둔다.
+  var COLORMAP_MATS = {};
+  function prepareTemplate(root, name) {
+    root.updateMatrixWorld(true);
+    var theme = defaultThemeFor(name);
+    COLORMAP_MATS[name] = {};
+    root.traverse(function (o) {
+      if (!o.isMesh) return;
+      var old = o.material;
+      var mname = (old && old.name) || '_defaultMat';
+      o.userData.matName = mname;
+      if (old && old.map) {
+        // Kenney Survival Kit — 팔레트 텍스처(colormap)가 심긴 모델
+        var cm = COLORMAP_MATS[name][mname] || new THREE.MeshStandardMaterial({ map: old.map, roughness: 0.92, metalness: 0.0, flatShading: true, side: old.side });
+        COLORMAP_MATS[name][mname] = cm;
+        o.userData.hasColormap = true;
+        o.material = cm;
+      } else {
+        // Kenney Nature Kit — KHR_materials_unlit 단색 → 조명·그림자를 받는 재질로
+        o.userData.theme = theme;
+        o.material = naturalMat(mname, theme);
+      }
+      o.castShadow = true;
+      o.receiveShadow = false;
+    });
+    return root;
+  }
+  function instantiateModel(name, opts) {
+    var tpl = MODELS[name];
+    if (!tpl) return null;
+    opts = opts || {};
+    var g = tpl.clone(true);
+    var theme = opts.theme || defaultThemeFor(name);
+    g.traverse(function (o) {
+      if (!o.isMesh) return;
+      if (o.userData.hasColormap) {
+        var cm = COLORMAP_MATS[name] && COLORMAP_MATS[name][o.userData.matName];
+        o.material = cm || naturalMat(o.userData.matName, theme);
+      } else if (theme !== o.userData.theme) {
+        o.material = naturalMat(o.userData.matName, theme); o.userData.theme = theme;
+      }
+      o.castShadow = true;
+    });
+    return g;
+  }
+  function fitModel(obj, opts) {
+    obj.updateMatrixWorld(true);
+    var box = new THREE.Box3().setFromObject(obj);
+    var size = new THREE.Vector3(); box.getSize(size);
+    var s = 1;
+    if (opts.h) s = opts.h / Math.max(0.001, size.y);
+    else if (opts.w) s = opts.w / Math.max(0.001, Math.max(size.x, size.z));
+    obj.scale.multiplyScalar(s);
+    if (opts.squashXZ) { obj.scale.x *= opts.squashXZ; obj.scale.z *= opts.squashXZ; }
+    obj.updateMatrixWorld(true);
+    box.setFromObject(obj);
+    obj.position.x -= (box.min.x + box.max.x) / 2;
+    obj.position.z -= (box.min.z + box.max.z) / 2;
+    obj.position.y -= box.min.y;
+    return obj;
+  }
+  function propAt(parent, name, opts, x, y, z, rotY) {
+    var m = instantiateModel(name, opts);
+    if (!m) return null;
+    fitModel(m, opts);
+    var g = new THREE.Group();
+    g.add(m);
+    g.position.set(x || 0, y || 0, z || 0);
+    if (rotY) g.rotation.y = rotY;
+    parent.add(g);
+    return g;
+  }
+  function templateParts(tpl) {
+    tpl.updateMatrixWorld(true);
+    var out = [];
+    tpl.traverse(function (o) {
+      if (!o.isMesh) return;
+      var g = o.geometry.clone();
+      g.applyMatrix4(o.matrixWorld);
+      g.computeBoundingBox();
+      out.push({ geo: g, mat: o.material });
+    });
+    return out;
+  }
+
+  // ── 접지 그림자(AO) 데칼 — 부드러운 검은 라디얼 텍스처를 땅에 살짝 띄워 깐다 ──
+  var AO_GEO = new THREE.PlaneGeometry(2, 2);
+  var AO_TEX = (function () {
+    var cv = document.createElement('canvas'); cv.width = cv.height = 128;
+    var g = cv.getContext('2d');
+    var gr = g.createRadialGradient(64, 64, 4, 64, 64, 62);
+    gr.addColorStop(0.00, 'rgba(0,0,0,0.78)');
+    gr.addColorStop(0.42, 'rgba(0,0,0,0.5)');
+    gr.addColorStop(0.78, 'rgba(0,0,0,0.16)');
+    gr.addColorStop(1.00, 'rgba(0,0,0,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+    var t = new THREE.CanvasTexture(cv);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  })();
+  var nodeDecals = [], decorProps = [], charDecal = null, rabbitDecal = null, outpostDecal = null;
+  function makeDecal(x, z, r, op) {
+    var m = new THREE.Mesh(AO_GEO, new THREE.MeshBasicMaterial({ map: AO_TEX, transparent: true, opacity: op || 0.5, depthWrite: false }));
+    m.rotation.x = -Math.PI / 2;
+    m.position.set(x, 0.022, z);
+    m.scale.set(r, r, 1);
+    m.renderOrder = 1;
+    scene.add(m);
+    return m;
+  }
+
+  // ── 채집 노드 → CC0 모델 매핑 (h=높이 맞춤, w=너비 맞춤) ──
+  var NODE_MODEL = {
+    'tree-1': { m: 'pine_a', h: 3.35, yaw: 0.5 },
+    'tree-2': { m: 'pine_b', h: 3.35, yaw: 2.1 },
+    'tree-3': { m: 'oak_a', h: 3.3, yaw: 0.9 },
+    'rock-1': { m: 'rock_b', w: 1.28, yaw: 0.7 },
+    'rock-2': { m: 'rock_c', w: 1.18, yaw: 2.4 },
+    'rock-3': { m: 'rock_a', w: 0.95, yaw: 1.3 },
+    'farrock-1': { m: 'rock_e', w: 1.05, yaw: 0.3 },
+    'fiber-1': { m: 'grass_b', h: 0.78, squashXZ: 0.72, yaw: 0.4, theme: 'straw' },
+    'fiber-2': { m: 'grass_b', h: 0.78, squashXZ: 0.72, yaw: 1.9, theme: 'straw' },
+    'berry-1': { m: 'bush_a', h: 0.72, yaw: 0.6, berries: true }
+  };
+  // 주변 장식(채집 불가) — 거점 소품·풀·버섯·꽃·돌
+  var DECOR = [
+    { m: 'log_a', o: { w: 1.0 }, p: [0.95, 0, -1.0], r: 0.7 },
+    { m: 'log_b', o: { w: 0.9 }, p: [-1.55, 0, 0.62], r: -0.5 },
+    { m: 'stump_a', o: { w: 0.5 }, p: [-3.35, 0, -0.05], r: 1.1 },
+    { m: 'stump_b', o: { w: 0.4 }, p: [3.1, 0, -0.35], r: 0.3 },
+    { m: 'mushroom_a', o: { w: 0.36 }, p: [-1.95, 0, -2.1], r: 0.4 },
+    { m: 'mushroom_b', o: { w: 0.32 }, p: [2.05, 0, -2.5], r: 1.0 },
+    { m: 'flower_a', o: { w: 0.26 }, p: [0.55, 0, 2.8], r: 0.2 },
+    { m: 'flower_b', o: { w: 0.26 }, p: [-0.7, 0, 3.15], r: 1.2 },
+    { m: 'flower_b', o: { w: 0.24 }, p: [1.9, 0, 0.15], r: 2.2 },
+    { m: 'rock_small_a', o: { w: 0.42 }, p: [0.35, 0, -1.4], r: 0.5 },
+    { m: 'rock_small_b', o: { w: 0.5 }, p: [-3.45, 0, 1.7], r: 1.4 },
+    { m: 'bush_b', o: { w: 0.8 }, p: [3.2, 0, 1.9], r: 0.9 },
+    { m: 'bush_a', o: { w: 0.72 }, p: [-3.6, 0, -2.15], r: 2.0 }
+  ];
+  var DECOR_TREES = [
+    { m: 'pine_c', o: { h: 3.9 }, p: [-5.3, 0, -3.9], r: 0.6 },
+    { m: 'pine_a', o: { h: 3.7 }, p: [4.9, 0, -4.3], r: 1.7 },
+    { m: 'oak_b', o: { h: 3.3 }, p: [5.5, 0, 0.4], r: 0.4 },
+    { m: 'pine_b', o: { h: 4.1 }, p: [-5.4, 0, 1.1], r: 2.2 },
+    { m: 'oak_a', o: { h: 3.5 }, p: [-2.4, 0, -6.1], r: 1.3 },
+    { m: 'pine_c', o: { h: 4.4 }, p: [0.9, 0, -6.0], r: 2.8 },
+    { m: 'pine_a', o: { h: 3.6 }, p: [6.2, 0, -2.6], r: 0.9 }
+  ];
+  var grassInst = null, lastGrassSway = 0;
+
+  function makeBerryCluster() {
+    var g = new THREE.Group();
+    var bm = new THREE.MeshStandardMaterial({ color: 0xc2362e, roughness: 0.5, metalness: 0, emissive: 0x2a0605 });
+    var rng = makeRng(4242);
+    for (var i = 0; i < 14; i++) {
+      var a = i * 2.4 + rng() * 0.6, r = 0.17 + rng() * 0.15, y = 0.2 + rng() * 0.28;
+      var b = new THREE.Mesh(new THREE.SphereGeometry(0.045 + rng() * 0.012, 6, 5), bm);
+      b.position.set(Math.cos(a) * r, y, Math.sin(a) * r * 0.9);
+      g.add(b);
+    }
+    return g;
+  }
+  function upgradeNodes() {
+    for (var i = 0; i < nodes.length; i++) {
+      var node = nodes[i], spec = NODE_MODEL[node.id];
+      if (!spec || !MODELS[spec.m]) continue;
+      var inst = instantiateModel(spec.m, { theme: spec.theme });
+      if (!inst) continue;
+      fitModel(inst, { h: spec.h, w: spec.w, squashXZ: spec.squashXZ });
+      var wrap = new THREE.Group();
+      wrap.rotation.y = spec.yaw || 0;
+      wrap.add(inst);
+      if (spec.berries) wrap.add(makeBerryCluster());
+      while (node.group.children.length) node.group.remove(node.group.children[0]);
+      node.group.add(wrap);
+      node.model = spec.m;
+    }
+  }
+  function upgradeProps() {
+    if (MODELS.campfire_stones && fireRingProc) {
+      var ring = propAt(fireGroup, 'campfire_stones', { w: 1.16 }, 0, 0, 0, 0.4);
+      if (ring) fireRingProc.visible = false;
+    }
+    if (MODELS.workbench && workbenchProc) {
+      var wb = propAt(scene, 'workbench', { w: 1.05 }, -1.72, 0, 1.5, 0.5);
+      if (wb) workbenchProc.visible = false;
+    }
+    if (MODELS.tent_canvas && outpostTentProc) {
+      var tent = propAt(outpostGroup, 'tent_canvas', { w: 1.7 }, 0, 0, -0.05, -0.35);
+      if (tent) {
+        outpostTentProc.visible = false;
+        propAt(outpostGroup, 'bedroll', { w: 0.78 }, -0.72, 0, 0.5, 1.15);
+      }
+      if (MODELS.campfire_stones && outpostRingProc) {
+        var ofire = propAt(outpostGroup, 'campfire_stones', { w: 0.7 }, 0.95, 0, 0.35, 1.1);
+        if (ofire) outpostRingProc.visible = false;
+      }
+    }
+  }
+  function addDecor() {
+    DECOR.forEach(function (d) {
+      if (!MODELS[d.m]) return;
+      var g = propAt(scene, d.m, d.o, d.p[0], d.p[1], d.p[2], d.r);
+      if (g) decorProps.push({ g: g, d: d });
+    });
+    DECOR_TREES.forEach(function (d) {
+      if (!MODELS[d.m]) return;
+      var g = propAt(scene, d.m, d.o, d.p[0], d.p[1], d.p[2], d.r);
+      if (g) decorProps.push({ g: g, d: d });
+    });
+  }
+  function addDecals() {
+    for (var i = 0; i < nodes.length; i++) {
+      var n = nodes[i];
+      var r = (n.type === 'tree' ? 1.1 : n.type === 'spring' ? 0.95 : n.type === 'berrybush' ? 0.62 : n.type === 'fiber' ? 0.46 : 0.85) * n.scale;
+      nodeDecals.push({ mesh: makeDecal(n.pos.x, n.pos.z, r, 0.5), r: r, node: n });
+    }
+    makeDecal(FIRE_POS.x, FIRE_POS.z, 1.05, 0.55);
+    makeDecal(-1.72, 1.5, 0.72, 0.5);
+    outpostDecal = makeDecal(OUTPOST_POS.x, OUTPOST_POS.z, 1.5, 0.5);
+    outpostDecal.visible = outpostGroup.visible;
+    charDecal = makeDecal(CHAR_POS.x, CHAR_POS.z, 0.52, 0.55);
+    rabbitDecal = makeDecal(RABBIT_POS.x, RABBIT_POS.z, 0.6, 0.5);
+    rabbitDecal.visible = false;
+    decorProps.forEach(function (it) {
+      var d = it.d;
+      var r2 = d.o.h ? d.o.h * 0.22 : (d.o.w || 0.5) * 0.5;
+      makeDecal(d.p[0], d.p[2], r2, 0.45);
+    });
+  }
+  function buildGrassField() {
+    if (!MODELS.grass_b || !grassProc) return;
+    var parts = templateParts(MODELS.grass_b);
+    if (!parts.length) return;
+    var COUNT = 200;
+    var rng = makeRng(7771);
+    var data = [];
+    var FIRE_X = 0, FIRE_Z = 0.42;
+    for (var i = 0; i < COUNT; i++) {
+      var x, z, tries = 0;
+      do {
+        x = (rng() - 0.5) * 11.5;
+        z = (rng() - 0.5) * 9.5 - 0.4;
+        tries++;
+      } while (tries < 14 && Math.sqrt((x - FIRE_X) * (x - FIRE_X) + (z - FIRE_Z) * (z - FIRE_Z)) < 1.4);
+      data.push({ x: x, z: z, s: 1.05 + rng() * 0.9, ry: rng() * 6.28, ph: rng() * 6.28 });
+    }
+    var dummy = new THREE.Object3D(), col = new THREE.Color();
+    var meshes = [];
+    var tints = [0xdfecc4, 0xc9dba6, 0xeef4d6, 0xbfd39a, 0xd4e3b4, 0xe6efcc];
+    for (var p = 0; p < parts.length; p++) {
+      var gmat = parts[p].mat.clone();
+      gmat.color.setHex(0x8aa860);
+      gmat.flatShading = true;
+      gmat.roughness = 0.95;
+      var im = new THREE.InstancedMesh(parts[p].geo, gmat, COUNT);
+      im.receiveShadow = false;
+      for (var k = 0; k < COUNT; k++) {
+        var it = data[k];
+        dummy.position.set(it.x, 0, it.z);
+        dummy.rotation.set(0, it.ry, 0);
+        dummy.scale.set(it.s, it.s, it.s);
+        dummy.updateMatrix();
+        im.setMatrixAt(k, dummy.matrix);
+        col.setHex(tints[k % tints.length]);
+        im.setColorAt(k, col);
+      }
+      im.instanceMatrix.needsUpdate = true;
+      if (im.instanceColor) im.instanceColor.needsUpdate = true;
+      im.frustumCulled = false;
+      scene.add(im);
+      meshes.push(im);
+    }
+    grassProc.visible = false;
+    grassInst = { meshes: meshes, data: data, dummy: new THREE.Object3D() };
+  }
+  function swayGrass(t) {
+    if (!grassInst) return;
+    var d = grassInst.data, dm = grassInst.dummy, ms = grassInst.meshes;
+    for (var i = 0; i < d.length; i++) {
+      var it = d[i];
+      var sway = Math.sin(t * 1.7 + it.ph) * 0.09 + Math.sin(t * 3.1 + it.ph * 1.9) * 0.045;
+      dm.position.set(it.x, 0, it.z);
+      dm.rotation.set(sway * 0.6, it.ry, sway);
+      dm.scale.set(it.s, it.s, it.s);
+      dm.updateMatrix();
+      for (var k = 0; k < ms.length; k++) ms[k].setMatrixAt(i, dm.matrix);
+    }
+    for (var m = 0; m < ms.length; m++) ms[m].instanceMatrix.needsUpdate = true;
+  }
+  function buildFarForest() {
+    if (!MODELS.pine_far || !farForestProc) return;
+    var COUNT = 36;
+    var rng = makeRng(20261226);
+    var spots = [], n = 0, guard = 0;
+    while (n < COUNT && guard++ < 600) {
+      var ang = rng() * Math.PI * 2;
+      var rad = 11.5 + rng() * 6.5;
+      var fx = Math.cos(ang) * rad, fz = Math.sin(ang) * rad;
+      if (fz > 3.0) continue;
+      if (Math.abs(fx) < 3.4 && fz > -7.0) continue;
+      spots.push({ x: fx, z: fz, s: 0.85 + rng() * 0.8, ry: rng() * 6.28 });
+      n++;
+    }
+    if (!spots.length) return;
+    var kinds = [
+      { tpl: MODELS.pine_far, list: spots.filter(function (_, i) { return i % 4 !== 3; }), h: 4.8 },
+      { tpl: MODELS.oak_a, list: spots.filter(function (_, i) { return i % 4 === 3; }), h: 4.2 }
+    ];
+    var made = 0;
+    kinds.forEach(function (kd) {
+      if (!kd.tpl || !kd.list.length) return;
+      var parts = templateParts(kd.tpl);
+      if (!parts.length) return;
+      var bb = new THREE.Box3();
+      parts.forEach(function (p) { bb.union(p.geo.boundingBox); });
+      var base = kd.h / Math.max(0.001, bb.max.y - bb.min.y);
+      var dummy = new THREE.Object3D(), col = new THREE.Color();
+      parts.forEach(function (p) {
+        var im = new THREE.InstancedMesh(p.geo, p.mat, kd.list.length);
+        for (var i = 0; i < kd.list.length; i++) {
+          var sp = kd.list[i];
+          var sc = base * sp.s;
+          dummy.position.set(sp.x, -bb.min.y * sc, sp.z);
+          dummy.rotation.set(0, sp.ry, 0);
+          dummy.scale.set(sc, sc, sc);
+          dummy.updateMatrix();
+          im.setMatrixAt(i, dummy.matrix);
+          var v = 0.82 + ((i * 37) % 10) * 0.03;
+          col.setRGB(v, v, v);
+          im.setColorAt(i, col);
+        }
+        im.instanceMatrix.needsUpdate = true;
+        if (im.instanceColor) im.instanceColor.needsUpdate = true;
+        im.frustumCulled = false;
+        scene.add(im);
+        made++;
+      });
+    });
+    if (made) farForestProc.visible = false;
+  }
+  function applyLoadedAssets() {
+    applyLoadedPBR();
+    upgradeNodes();
+    upgradeProps();
+    addDecor();
+    buildGrassField();
+    buildFarForest();
+    addDecals();
+  }
+  var MODEL_FILES = ['pine_a', 'pine_b', 'pine_c', 'oak_a', 'oak_b', 'pine_far', 'rock_a', 'rock_b', 'rock_c', 'rock_d', 'rock_e',
+    'rock_small_a', 'rock_small_b', 'bush_a', 'bush_b', 'grass_tuft', 'grass_b', 'log_a', 'log_b', 'stump_a', 'stump_b',
+    'mushroom_a', 'mushroom_b', 'flower_a', 'flower_b', 'campfire_stones', 'tent_open', 'fence_a', 'tent_canvas', 'bedroll', 'workbench', 'campfire_pit'];
+  function finishAssetLoad() {
+    if (assetsState.ready) return;
+    assetsState.ready = true;
+    var el = document.getElementById('asset-load');
+    if (el) { el.classList.add('done'); setTimeout(function () { el.hidden = true; }, 600); }
+    try { applyLoadedAssets(); } catch (e) { if (window.console && console.warn) console.warn('v5 assets apply skipped:', e && e.message); }
+  }
+  function startAssetLoad() {
+    var el = document.getElementById('asset-load'), txt = document.getElementById('asset-load-text');
+    assetsState.total = MODEL_FILES.length + Object.keys(PBR_DEFS).length * 3;
+    if (typeof THREE.GLTFLoader !== 'function') {
+      assetsState.failed.push('GLTFLoader');
+      finishAssetLoad();
+      return;
+    }
+    if (el) { el.hidden = false; el.classList.remove('done'); }
+    function refresh() {
+      if (txt) txt.textContent = '숲을 불러오는 중… ' + Math.min(assetsState.done, assetsState.total) + '/' + assetsState.total;
+    }
+    refresh();
+    function onOne() {
+      assetsState.done++;
+      refresh();
+      if (assetsState.done >= assetsState.total) finishAssetLoad();
+    }
+    var loader = new THREE.GLTFLoader();
+    MODEL_FILES.forEach(function (name) {
+      loader.load(ASSET_BASE + 'models/' + name + '.glb', function (gltf) {
+        try { MODELS[name] = prepareTemplate(gltf.scene, name); assetsState.models++; }
+        catch (e) { assetsState.failed.push(name); }
+        onOne();
+      }, undefined, function () { assetsState.failed.push(name); onOne(); });
+    });
+    Object.keys(PBR_DEFS).forEach(function (name) {
+      var d = PBR_DEFS[name];
+      var got = {}, left = 3;
+      [['color', true], ['normal', false], ['rough', false]].forEach(function (pr) {
+        pbrLoader.load(ASSET_BASE + 'textures/' + d.base + '_' + pr[0] + '.jpg', function (t) {
+          if (pr[1]) t.colorSpace = THREE.SRGBColorSpace;
+          t.wrapS = t.wrapT = THREE.RepeatWrapping;
+          t.repeat.set(d.rep[0], d.rep[1]);
+          t.anisotropy = MAX_ANISO;
+          got[pr[0]] = t;
+          if (--left === 0) { PBR[name] = got; assetsState.tex++; }
+          onOne();
+        }, undefined, function () { assetsState.failed.push('tex:' + name + ':' + pr[0]); onOne(); });
+      });
+    });
+    setTimeout(function () { if (!assetsState.ready) finishAssetLoad(); }, 8000);
   }
 
   // ── 노드(채집 대상) ──
@@ -2560,6 +3116,7 @@
   var lastT = performance.now(), fireUiAcc = 1, tmpV = new THREE.Vector3();
 
   function tick(now) {
+    if (dead3d) return;   // v5: WebGL 문맥 손실 → 2.5D 폴백으로 넘어갔으면 3D 루프를 멈춘다
     requestAnimationFrame(tick);
     var dt = Math.min(0.05, Math.max(0.001, (now - lastT) / 1000));
     lastT = now;
@@ -2610,8 +3167,9 @@
     var env = state.opened ? (0.42 + 0.58 * Math.min(1, k * 1.25)) : 0.68;
     applyLook(dt, env);
 
-    // 불티
+    // 불티 · 연기 (v5: 모닥불 위로 피어오르는 연기 추가)
     updateParticleSet(fireSparks, tmpV.set(FIRE_POS.x, 0.35, FIRE_POS.z), 1.7, t, dt, k, 0.55);
+    updateParticleSet(fireSmoke, tmpV.set(FIRE_POS.x, 0.95, FIRE_POS.z), 3.4, t, dt, k * 0.9, 0.75);
 
     // 4) 타는 나무(첫 장면)
     burnAmt += (burnGoal - burnAmt) * (1 - Math.exp(-dt * 1.8));
@@ -2657,14 +3215,36 @@
       charGroup.scale.y = 1.12;
     } else {
       // v2: 다칠수록(지침→숨 참→위태로움) 자세가 굽고 내려앉는다
-      charGroup.position.y = Math.sin(t * 1.9) * 0.012 - moodNow.hunch * 0.05;
-      charGroup.rotation.x = moodNow.hunch * 0.26;
-      charGroup.scale.y = 1.12 * (1 - moodNow.hunch * 0.05);
+      // v5: 호흡 + 채집 동작(도끼질·움켜쥐기·쪼그리기) + 채집 대상을 바라보기
+      var gn = gatherState ? gatherState.node : null;
+      var gt = gn ? gn.type : '';
+      var chopping = !!gn && (gt === 'tree' || gt === 'rock' || gt === 'farrock');
+      var crouching = !!gn && !chopping;
+      var breath = Math.sin(t * 1.9);
+      charGroup.position.y = breath * 0.012 - moodNow.hunch * 0.05 - (crouching ? 0.1 : 0);
+      charGroup.rotation.x = moodNow.hunch * 0.26 + (chopping ? 0.16 + Math.sin(now * 0.013) * 0.07 : 0) + (crouching ? 0.2 : 0);
+      charGroup.scale.y = 1.12 * (1 - moodNow.hunch * 0.05) * (1 + 0.014 * breath) * (crouching ? 0.93 : 1);
+      charGroup.scale.x = charGroup.scale.z = 1.12 * (1 + 0.01 * breath);
+      var wantYaw = gn ? Math.atan2(gn.pos.x - cpNow.x, gn.pos.z - cpNow.z) : -0.3;
+      var dyaw = wantYaw - charGroup.rotation.y;
+      while (dyaw > Math.PI) dyaw -= Math.PI * 2;
+      while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+      charGroup.rotation.y += dyaw * (1 - Math.exp(-dt * (gn ? 6 : 3)));
       if (charFx.hit > 0) {
         charGroup.rotation.z = Math.sin(t * 50) * 0.08 * charFx.hit;
         charFx.hit = Math.max(0, charFx.hit - dt * 2.5);
       } else charGroup.rotation.z = Math.sin(t * 2.0) * 0.035 * moodNow.hunch;
+      if (charAxe && charAxe.visible) {
+        var sw = chopping ? (0.55 + Math.sin(now * 0.013) * 0.95) : 0;
+        charAxe.rotation.z += (-0.5 + sw - charAxe.rotation.z) * (1 - Math.exp(-dt * 14));
+        charAxe.rotation.x = chopping ? Math.sin(now * 0.013) * 0.25 : 0;
+      }
     }
+    if (charDecal) {
+      charDecal.position.x = cpNow.x; charDecal.position.z = cpNow.z;
+      charDecal.material.opacity = state.crawling ? 0.28 : 0.55;
+    }
+    if (outpostDecal) outpostDecal.visible = outpostGroup.visible;
 
     if (rabbit.visible) {
       if (rabbitFx.dissolve > 0) {
@@ -2674,7 +3254,15 @@
         rabbit.position.y = (1 - rabbitFx.dissolve) * 0.5;
         if (rabbitFx.dissolve <= 0) rabbit.visible = false;
       } else {
-        rabbit.position.y = Math.abs(Math.sin(t * 5.2)) * 0.07;
+        // v5: 깡충 뛸 때 몸이 늘었다 줄었다(스쿼시&스트레치) + 숨쉬기 + 귀 살랑
+        var rbase = (battle.b && battle.b.kind === 'boar') ? RABBIT_SCALE * 1.55 : RABBIT_SCALE;
+        var hop = Math.abs(Math.sin(t * 5.2));
+        rabbit.position.y = hop * 0.07;
+        rabbit.scale.set(rbase * (1 - 0.05 * hop + 0.02 * Math.sin(t * 2.1)), rbase * (1 + 0.07 * hop + 0.015 * Math.sin(t * 2.1)), rbase * (1 - 0.05 * hop));
+        for (var ei = 0; ei < rabbitEars.length; ei++) {
+          var earM = rabbitEars[ei];
+          earM.rotation.x = earM.userData.baseRx + Math.sin(t * 3.3 + ei * 1.7) * 0.07 + hop * 0.05;
+        }
         if (rabbitFx.hit > 0) {
           rabbitFx.hit = Math.max(0, rabbitFx.hit - dt * 2.8);
           rabbit.rotation.z = Math.sin(t * 55) * 0.22 * rabbitFx.hit;
@@ -2682,6 +3270,16 @@
         } else { rabbit.rotation.z = 0; rabbit.position.x = RABBIT_POS.x; }
       }
     }
+    if (rabbitDecal) {
+      if (rabbitDecal.visible !== rabbit.visible) rabbitDecal.visible = rabbit.visible;
+      if (rabbit.visible) {
+        var rsc = (battle.b && battle.b.kind === 'boar') ? 0.95 : 0.62;
+        rabbitDecal.scale.set(rsc, rsc, 1);
+        rabbitDecal.material.opacity = 0.5 * (rabbitFx.dissolve > 0 ? rabbitFx.dissolve : 1);
+      }
+    }
+    // v5: 바람에 살랑이는 풀 (약 30fps로 충분)
+    if (grassInst && t - lastGrassSway > 0.03) { lastGrassSway = t; swayGrass(t); }
 
     // 6) 노드(자라는 중 · 사라지는 중 · 흔들림)
     for (var i = 0; i < nodes.length; i++) {
@@ -2696,8 +3294,15 @@
       var sy = n.scale * (0.12 + 0.88 * n.vis);
       n.group.scale.set(sxz, sy, sxz);
       var shaking = gatherState && gatherState.node === n;
-      n.group.rotation.z = shaking ? Math.sin(now * 0.045) * 0.055 : 0;
-      n.group.rotation.x = shaking ? Math.sin(now * 0.036 + 1) * 0.03 : 0;
+      var windK = (n.type === 'tree' || n.type === 'berrybush' || n.type === 'fiber') ? 1 : 0;
+      n.group.rotation.z = shaking ? Math.sin(now * 0.045) * 0.055 : Math.sin(t * 1.15 + i * 1.7) * 0.014 * windK;
+      n.group.rotation.x = shaking ? Math.sin(now * 0.036 + 1) * 0.03 : Math.sin(t * 0.93 + i * 2.3) * 0.008 * windK;
+      var dcl = nodeDecals[i];
+      if (dcl) {
+        var dv = n.vis > 0.02;
+        if (dcl.mesh.visible !== dv) dcl.mesh.visible = dv;
+        if (dv) dcl.mesh.material.opacity = 0.5 * n.vis;
+      }
       var avail = n.enabled && n.present;
       if (n.tagOff !== !avail) { n.tagOff = !avail; n.tag.classList.toggle('off', !avail); }
     }
@@ -2732,6 +3337,7 @@
     beginOpening();
   }
   renderHud();
+  startAssetLoad();
   requestAnimationFrame(tick);
 
   // 테스트용 손잡이 (화면에는 보이지 않음)
@@ -2754,6 +3360,10 @@
     // v3
     chooseTribe: chooseTribe, showTribeSelect: showTribeSelect, openHuntModal: openHuntModal,
     campTravel: campTravel, doClothing: doClothing, doBigBag: doBigBag, doOutpost: doOutpost,
-    outpostHit: outpostHit, outpostGroup: outpostGroup, charGroup: charGroup
+    outpostHit: outpostHit, outpostGroup: outpostGroup, charGroup: charGroup,
+    // v5 (검수용)
+    assets: function () { return { ready: assetsState.ready, done: assetsState.done, total: assetsState.total, models: assetsState.models, tex: assetsState.tex, failed: assetsState.failed.slice(), loaded: Object.keys(MODELS) }; },
+    models: MODELS, pbr: PBR, nodeDecals: nodeDecals, decorProps: decorProps,
+    grassInst: function () { return grassInst; }
   };
 })();
