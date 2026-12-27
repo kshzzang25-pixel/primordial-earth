@@ -111,6 +111,14 @@
   // v2 「돈 외 무수치」 — 체력·기운은 숫자 대신 상태 말과 점으로 보여 준다
   var MOOD_KEYS = ['fine', 'tired', 'hurt', 'critical', 'down'];
   var WX_KEYS = ['day', 'dusk', 'night', 'rain'];
+  var CLIMATE_KEYS = ['meadow', 'wetland', 'desert', 'snow'];
+  var SEASON_KEYS = ['spring', 'summer', 'autumn', 'winter', 'rainy', 'dry', 'heat', 'cool', 'thaw'];
+  function applyClimateClass(id) {
+    CLIMATE_KEYS.forEach(function (k) { app.classList.toggle('cl-' + k, k === id); });
+  }
+  function applySeasonClass(id) {
+    SEASON_KEYS.forEach(function (k) { app.classList.toggle('se-' + k, k === id); });
+  }
   function staminaPips(n, max) {
     var s = '';
     for (var i = 0; i < max; i++) s += '<i class="' + (i < n ? 'on' : '') + '"></i>';
@@ -122,8 +130,21 @@
   function weatherHint() {
     var w = C.weatherOf(state);
     if (w.id === 'dusk') return '바람이 분다 — 불씨가 조금 빨리 준다';
-    if (w.id === 'night') return '추위 — 불씨가 빨리 준다';
-    if (w.id === 'rain') return '비 — 불씨가 빨리 준다 · 샘물 채집이 빠르다';
+    if (w.id === 'night') {
+      if (state.climate === 'desert') return '한파 — 불씨가 빨리 준다';
+      if (state.climate === 'snow') return '혹한 — 불씨가 빨리 준다';
+      if (state.climate === 'wetland') return '습한 냉기 — 불씨가 조금 빨리 준다';
+      return '추위 — 불씨가 빨리 준다';
+    }
+    if (w.id === 'rain') {
+      if (state.climate === 'desert') return '모래바람 — 불씨가 빨리 준다';
+      if (state.climate === 'snow') return '눈보라 — 불씨가 빨리 준다';
+      if (state.climate === 'wetland') return '폭우 — 물이 불어난다 · 불씨가 빨리 준다';
+      return '비 — 불씨가 빨리 준다 · 샘물 채집이 빠르다';
+    }
+    if (state.climate === 'desert') return '폭염 — 물 관리가 중요하다';
+    if (state.climate === 'wetland') return '무더위 — 덥고 습하다';
+    if (state.climate === 'snow') return '눈부심 — 불씨가 조금 빨리 준다';
     return '불씨가 천천히 준다';
   }
 
@@ -224,6 +245,19 @@
     $('#badge-weather').textContent = wx.label;
     applyWeatherClass(wx.id);
     app.dataset.weather = wx.id;
+    // v11: 지역(기후)·계절 — 뱃지·지역 단추·화면 클래스
+    var clNow = C.climateOf(state), seaNow = C.seasonOf(state);
+    applyClimateClass(clNow.id);
+    applySeasonClass(seaNow.id);
+    app.dataset.climate = clNow.id; app.dataset.season = seaNow.id;
+    var regBadge = $('#region-badge');
+    if (regBadge) regBadge.textContent = clNow.icon + ' ' + clNow.name + ' · ' + seaNow.icon + ' ' + seaNow.name;
+    var regBtn = $('#btn-region');
+    if (regBtn) {
+      regBtn.textContent = clNow.icon;
+      regBtn.setAttribute('aria-label', '지역 선택 — ' + clNow.name + ' · ' + seaNow.name);
+      regBtn.classList.toggle('unlocked', C.regionCleared(state, clNow.id));
+    }
 
     var g = $('#goal');
     var m = missionInfo();
@@ -259,6 +293,18 @@
     else if (m.key === 'fire' && ns.key !== 'fire') { nsText = m.line; nsKey = 'mission'; }
     else if (m.key === 'gather' && (ns.key === 'gather' || ns.key === 'craft')) { nsText = m.line; nsKey = 'mission'; }
     else if ((m.key === 'title' || m.key === 'boar' || m.key === 'outpost') && (ns.key === 'huntmore' || ns.key === 'boar' || ns.key === 'outpost')) { nsText = m.line; nsKey = 'mission'; }
+    // v11: 기본 미션을 다 마치면 지역 토벌 목표로 이어진다 (상단 #goal 문구는 그대로)
+    if (m.key === 'done') {
+      var rgNow = C.regionGoal(state);
+      if (!rgNow.cleared) {
+        nsKey = 'mission';
+        nsText = '🌍 ' + rgNow.name + ' 토벌 — 사냥터에서 들짐승을 사냥해 ' + rgNow.name + '을 지키자';
+      } else {
+        var nx0 = C.nextRegion(state);
+        nsKey = 'done';
+        nsText = nx0 ? ('🌍 ' + rgNow.name + ' 토벌 완료 — 상단 ' + clNow.icon + ' 지역에서 ' + D.climates.list[nx0].name + '으로 이동할 수 있다') : D.goalDone;
+      }
+    }
     $('#next-step-text').textContent = nsText;
     $('#next-step').setAttribute('data-step', nsKey);
 
@@ -786,10 +832,12 @@
   function tribeCardHtml(id, isNow) {
     var t = D.tribes.list[id];
     var ev = TRIBE_EVADE[id];
+    var sk = TRIBE_SKILL_LINE[id];
     return '<button type="button" class="tribe-card' + (isNow ? ' now' : '') + '" data-tribe="' + id + '">' +
       '<span class="t-ico ti-' + id + '" aria-hidden="true">' + t.icon + '</span>' +
       '<span class="t-txt"><b>' + t.name + '</b><small>' + t.line + '</small>' +
-      (ev ? '<small class="t-evade">🌀 회피 특성 · ' + ev.name + '</small>' : '') + '</span>' +
+      (ev ? '<small class="t-evade">🌀 회피 특성 · ' + ev.name + '</small>' : '') +
+      (sk ? '<small class="t-skill">⚔️ 초반 기술 · ' + sk + '</small>' : '') + '</span>' +
       (isNow ? '<span class="t-now">지금</span>' : '') + '</button>';
   }
   function buildTribeLists() {
@@ -798,9 +846,47 @@
     var sheet = $('#tribe-list-sheet');
     if (sheet) sheet.innerHTML = D.tribes.order.map(function (id) { return tribeCardHtml(id, state.tribe === id); }).join('');
   }
+  // ───────────────────────── v11: 지역(기후) 선택 카드 ─────────────────────────
+  function regionCardHtml(id, mode) {
+    var cl = D.climates.list[id];
+    var tag = '', cls = '';
+    if (mode === 'first') {
+      if (id === (state.climate || 'meadow')) { cls = ' now'; tag = '<span class="r-tag">선택</span>'; }
+    } else {
+      var cur = id === state.climate;
+      var curCleared = C.regionCleared(state, state.climate);
+      var unlocked = C.regionCleared(state, id);
+      var nxId = C.nextRegion(state);
+      if (cur) { cls = ' now'; tag = '<span class="r-tag">지금</span>'; }
+      else if (unlocked) tag = '<span class="r-tag">해금됨</span>';
+      else if (curCleared && id === nxId) tag = '<span class="r-tag">해금</span>';
+      else tag = '<span class="r-tag lock">미리보기</span>';
+    }
+    return '<button type="button" class="region-card' + cls + '" data-region="' + id + '" aria-label="' + cl.name + ' — ' + cl.line + '">' + tag +
+      '<span class="r-ico" aria-hidden="true">' + cl.icon + '</span><b>' + cl.name + '</b><small>' + cl.line + '</small></button>';
+  }
+  function buildRegionLists() {
+    var first = $('#region-first');
+    if (first) first.innerHTML = D.climates.order.map(function (id) { return regionCardHtml(id, 'first'); }).join('');
+    var sheet = $('#region-list');
+    if (sheet) sheet.innerHTML = D.climates.order.map(function (id) { return regionCardHtml(id, 'sheet'); }).join('');
+  }
+  function openRegionModal() {
+    if (battle.active) return;
+    buildRegionLists();
+    openModal('#modal-region');
+  }
   function showTribeSelect() {
     buildTribeLists();
+    buildRegionLists();
     $('#tribe-select').hidden = false;
+  }
+  function pickFirstRegion(id) {
+    var r = C.setClimate(state, id);
+    if (!r.ok) return;
+    applyClimateVisuals(true);
+    buildRegionLists();
+    renderHud();
   }
   function hideTribeSelect() { $('#tribe-select').hidden = true; }
   function chooseTribe(id) {
@@ -811,6 +897,7 @@
     hideTribeSelect();
     closeModal('#modal-tribe');
     applyTribeBody();   // v9: 종족 체형(키·어깨 비율)이 3D 사람 몸에 바로 반영된다
+    if (first) { try { applyClimateVisuals(true); } catch (e) {} }
     saveState(); renderHud();
     if (first && !state.opened && !opening.active) {
       burnTree.visible = true;
@@ -1461,12 +1548,36 @@
     tex.colorSpace = THREE.SRGBColorSpace;
     return tex;
   }
-  var SKY_TEX = [
-    makeSkyTexture([[0, '#2c5a8c'], [0.26, '#6797c0'], [0.40, '#b6cfdd'], [0.52, '#cfd7c8'], [1, '#7e8a78']]),
-    makeSkyTexture([[0, '#2a3760'], [0.24, '#7a5270'], [0.38, '#e88f55'], [0.50, '#c97a48'], [1, '#4e403c']]),
-    makeSkyTexture([[0, '#050a16'], [0.28, '#0f1c36'], [0.42, '#1d3157'], [0.55, '#223048'], [1, '#151e2e']]),
-    makeSkyTexture([[0, '#364655'], [0.28, '#5f7180'], [0.42, '#8b9aa4'], [0.55, '#7f8c92'], [1, '#4a575e']])
-  ];
+  // v11: 4대 기후 × 날씨(낮·해 질 녘·밤·비/모래바람/눈보라) 하늘
+  var CLIMATE_SKY_STOPS = {
+    meadow: [
+      [[0, '#2c5a8c'], [0.26, '#6797c0'], [0.40, '#b6cfdd'], [0.52, '#cfd7c8'], [1, '#7e8a78']],
+      [[0, '#2a3760'], [0.24, '#7a5270'], [0.38, '#e88f55'], [0.50, '#c97a48'], [1, '#4e403c']],
+      [[0, '#050a16'], [0.28, '#0f1c36'], [0.42, '#1d3157'], [0.55, '#223048'], [1, '#151e2e']],
+      [[0, '#364655'], [0.28, '#5f7180'], [0.42, '#8b9aa4'], [0.55, '#7f8c92'], [1, '#4a575e']]
+    ],
+    wetland: [
+      [[0, '#3a5c62'], [0.28, '#6f9888'], [0.44, '#b9cfb8'], [0.55, '#9db392'], [1, '#54664a']],
+      [[0, '#2c3c52'], [0.26, '#5d6a62'], [0.40, '#c99a6a'], [0.52, '#8e8a68'], [1, '#3d4a3e']],
+      [[0, '#06100f'], [0.28, '#0e2220'], [0.42, '#1c3a34'], [0.55, '#1e3530'], [1, '#12211f']],
+      [[0, '#2a3a3c'], [0.28, '#4e6462'], [0.44, '#7c908a'], [0.55, '#6c8078'], [1, '#3c4c48']]
+    ],
+    desert: [
+      [[0, '#3d72b4'], [0.28, '#86b2d6'], [0.42, '#f2dfb0'], [0.54, '#eccb8e'], [1, '#c9a468']],
+      [[0, '#3a3660'], [0.24, '#8a5a60'], [0.40, '#f0a05c'], [0.52, '#d98a4e'], [1, '#7a5438']],
+      [[0, '#040814'], [0.28, '#0c1732'], [0.42, '#1a2a54'], [0.55, '#1e2c48'], [1, '#121b2c']],
+      [[0, '#6e5a3c'], [0.28, '#a8895c'], [0.44, '#dcc08a'], [0.55, '#cfae78'], [1, '#8e744a']]
+    ],
+    snow: [
+      [[0, '#5f8cc0'], [0.28, '#9fc0dc'], [0.44, '#e8f1f8'], [0.55, '#dbe6ee'], [1, '#c2d0dc']],
+      [[0, '#3a4870'], [0.26, '#8a7898'], [0.40, '#e2b49c'], [0.52, '#c2a4a8'], [1, '#6f748a']],
+      [[0, '#050a18'], [0.28, '#12203e'], [0.42, '#243a66'], [0.55, '#2a3c5a'], [1, '#18233a']],
+      [[0, '#5c6b7c'], [0.28, '#8e9eae'], [0.44, '#c2ced8'], [0.55, '#b6c2cc'], [1, '#7a8894']]
+    ]
+  };
+  var CLIMATE_SKY = {};
+  Object.keys(CLIMATE_SKY_STOPS).forEach(function (cid) { CLIMATE_SKY[cid] = CLIMATE_SKY_STOPS[cid].map(function (st) { return makeSkyTexture(st); }); });
+  var SKY_TEX = CLIMATE_SKY.meadow;
   scene.background = SKY_TEX[0];
 
   var camera = new THREE.PerspectiveCamera(47, 1, 0.1, 120);
@@ -1512,19 +1623,41 @@
   // 날씨별 조명·안개·하늘 (스무스하게 이어서 바뀐다)
   // v6: 차분한 서바이벌 톤 — 낮은 과노출 없이, 밤은 달빛 푸름 + 모닥불 온기. fireK=낮에 모닥불 빛을 줄이는 비율
   // v8: 낮(day)을 눈에 띄게 밝고 선명하게 — 숲·풀·모닥불·토끼·사람이 또렷이 보이도록 하늘광·주광·노출·안개를 함께 올린다
-  var WX_LOOK = {
-    // v9: 낮 — 사람·적이 배경에서 또렷이 떨어지게 림라이트·대비를 올리고, 모닥불 주황 번짐은 조금 줄였다
-    day:   { hemiC: [0xcee2f2, 0x6f6e58, 2.10], keyC: [0xfff4de, 3.20], fogC: 0xc4d7dd, fogNear: 15.5, fogFar: 54, exp: 1.13, sky: 0, rimC: 0xcfe2f4, rimI: 0.72, fireK: 0.36 },
-    dusk:  { hemiC: [0xc59273, 0x3c332e, 1.08], keyC: [0xffa268, 2.05], fogC: 0xa9764f, fogNear: 13, fogFar: 37, exp: 0.95, sky: 1, rimC: 0xffb37c, rimI: 0.55, fireK: 0.82 },
-    night: { hemiC: [0x4e6bac, 0x1e2436, 1.22], keyC: [0xabc4f2, 1.72], fogC: 0x1d2c47, fogNear: 11.5, fogFar: 35, exp: 1.02, sky: 2, rimC: 0x93ade6, rimI: 0.70, fireK: 1.00 },
-    rain:  { hemiC: [0x96a9b9, 0x38403c, 1.30], keyC: [0xcbd5dc, 1.50], fogC: 0x76858e, fogNear: 10.5, fogFar: 33, exp: 1.00, sky: 3, rimC: 0xa9b8c6, rimI: 0.44, fireK: 0.62 }
+  // v11: 기후별 조명·안개·하늘 · 초원은 v10 그대로에 밤 가독성만 한 단계 올림(밤 hemi 1.22→1.42 · key 1.72→2.10 · exp 1.02→1.08)
+  var CLIMATE_LOOK = {
+    meadow: {
+      day:   { hemiC: [0xcee2f2, 0x6f6e58, 2.10], keyC: [0xfff4de, 3.20], fogC: 0xc4d7dd, fogNear: 15.5, fogFar: 58, exp: 1.13, sky: 0, rimC: 0xcfe2f4, rimI: 0.72, fireK: 0.36 },
+      dusk:  { hemiC: [0xc59273, 0x3c332e, 1.08], keyC: [0xffa268, 2.05], fogC: 0xa9764f, fogNear: 13, fogFar: 40, exp: 0.95, sky: 1, rimC: 0xffb37c, rimI: 0.55, fireK: 0.82 },
+      night: { hemiC: [0x5b79ba, 0x252c42, 1.42], keyC: [0xb6cef6, 2.10], fogC: 0x22344f, fogNear: 12, fogFar: 40, exp: 1.08, sky: 2, rimC: 0x9db6ea, rimI: 0.76, fireK: 1.06 },
+      rain:  { hemiC: [0x96a9b9, 0x38403c, 1.34], keyC: [0xcbd5dc, 1.58], fogC: 0x76858e, fogNear: 10.5, fogFar: 36, exp: 1.02, sky: 3, rimC: 0xa9b8c6, rimI: 0.46, fireK: 0.64 }
+    },
+    wetland: {
+      day:   { hemiC: [0xc4dcc6, 0x5a6250, 1.84], keyC: [0xfff2d8, 2.55], fogC: 0xb2c6b2, fogNear: 9, fogFar: 34, exp: 1.06, sky: 0, rimC: 0xcfe6d2, rimI: 0.52, fireK: 0.58 },
+      dusk:  { hemiC: [0xb59a7e, 0x3c3f34, 1.10], keyC: [0xffb27a, 2.00], fogC: 0x8e9a80, fogNear: 8.5, fogFar: 30, exp: 0.97, sky: 1, rimC: 0xffc090, rimI: 0.50, fireK: 0.84 },
+      night: { hemiC: [0x54708e, 0x232c2c, 1.36], keyC: [0xb0c8d8, 1.98], fogC: 0x26383a, fogNear: 8, fogFar: 30, exp: 1.07, sky: 2, rimC: 0x98b8c0, rimI: 0.56, fireK: 1.06 },
+      rain:  { hemiC: [0x8ea4a4, 0x303a34, 1.26], keyC: [0xc2d0d0, 1.42], fogC: 0x6a7e72, fogNear: 7, fogFar: 26, exp: 0.99, sky: 3, rimC: 0xa4b8b4, rimI: 0.40, fireK: 0.72 }
+    },
+    desert: {
+      day:   { hemiC: [0xffe9c8, 0x8a7450, 2.20], keyC: [0xfff0d2, 3.35], fogC: 0xe6d2a4, fogNear: 17, fogFar: 62, exp: 1.15, sky: 0, rimC: 0xffe0b0, rimI: 0.58, fireK: 0.26 },
+      dusk:  { hemiC: [0xcc9a74, 0x4a3a2c, 1.16], keyC: [0xffa868, 2.10], fogC: 0xcc9a60, fogNear: 13, fogFar: 46, exp: 1.00, sky: 1, rimC: 0xffb880, rimI: 0.55, fireK: 0.82 },
+      night: { hemiC: [0x4d6396, 0x1e2334, 1.30], keyC: [0xaec4f2, 1.94], fogC: 0x1c2844, fogNear: 11, fogFar: 40, exp: 1.05, sky: 2, rimC: 0x9ab2e8, rimI: 0.66, fireK: 1.08 },
+      rain:  { hemiC: [0xd9bc90, 0x6b573a, 1.46], keyC: [0xf2d8a4, 1.72], fogC: 0xc9a26c, fogNear: 7, fogFar: 27, exp: 1.00, sky: 3, rimC: 0xe0c090, rimI: 0.46, fireK: 0.82 }
+    },
+    snow: {
+      day:   { hemiC: [0xdfeefc, 0x8894a6, 2.22], keyC: [0xf3f7ff, 3.10], fogC: 0xd8e4ee, fogNear: 15, fogFar: 54, exp: 1.12, sky: 0, rimC: 0xe0ecfa, rimI: 0.62, fireK: 0.42 },
+      dusk:  { hemiC: [0xc6a8b4, 0x3f4054, 1.28], keyC: [0xffc8a0, 2.00], fogC: 0xb8a4b2, fogNear: 12, fogFar: 40, exp: 0.98, sky: 1, rimC: 0xffc0a8, rimI: 0.52, fireK: 0.85 },
+      night: { hemiC: [0x627cbc, 0x252d48, 1.46], keyC: [0xbdd2f8, 2.12], fogC: 0x283c5e, fogNear: 12, fogFar: 40, exp: 1.09, sky: 2, rimC: 0xa8c0f0, rimI: 0.74, fireK: 1.08 },
+      rain:  { hemiC: [0xaebccd, 0x4a5566, 1.50], keyC: [0xd8e3ee, 1.68], fogC: 0x9fb0c2, fogNear: 7.5, fogFar: 27, exp: 1.02, sky: 3, rimC: 0xc0d0de, rimI: 0.48, fireK: 0.78 }
+    }
   };
+  var WX_LOOK = CLIMATE_LOOK.meadow;
   var lookHemiSky = new THREE.Color(0xc4dcf4), lookHemiGnd = new THREE.Color(0x625a45);
   var lookKey = new THREE.Color(0xfff1d6), lookFog = new THREE.Color(0xa9bdc4), lookRim = new THREE.Color(0xbcd0e4);
   var lookHemiI = 1.75, lookKeyI = 2.7, lookFogNear = 16, lookFogFar = 46, lookExp = 1.05, lookSkyIdx = -1, lookRimI = 0.45, lookFireK = 0.6;
   var _lookC = new THREE.Color();
   function applyLook(dt, env) {
-    var wl = WX_LOOK[state.weather] || WX_LOOK.day;
+    var lookCl = CLIMATE_LOOK[state.climate || 'meadow'] || CLIMATE_LOOK.meadow;
+    var wl = lookCl[state.weather] || lookCl.day;
     var k = dt > 0 ? (1 - Math.exp(-dt * 1.6)) : 1;
     lookHemiSky.lerp(_lookC.setHex(wl.hemiC[0]), k);
     lookHemiGnd.lerp(_lookC.setHex(wl.hemiC[1]), k);
@@ -1549,7 +1682,12 @@
     var zf = 1 + (zoomCur - 1) * 0.45;
     scene.fog.color.copy(lookFog); scene.fog.near = lookFogNear * zf; scene.fog.far = lookFogFar * Math.max(1, zf - 0.15);
     renderer.toneMappingExposure = lookExp;
-    if (lookSkyIdx !== wl.sky) { lookSkyIdx = wl.sky; scene.background = SKY_TEX[wl.sky]; }
+    var skyKey = (state.climate || 'meadow') + ':' + wl.sky;
+    if (lookSkyIdx !== skyKey) {
+      lookSkyIdx = skyKey;
+      var skyArr = CLIMATE_SKY[state.climate || 'meadow'] || CLIMATE_SKY.meadow;
+      scene.background = skyArr[wl.sky] || skyArr[0];
+    }
   }
 
   // ── 재질 도우미 ──
@@ -1580,7 +1718,7 @@
 
   // ── 땅 ──
   var groundMat = new THREE.MeshStandardMaterial({ map: groundTex, roughness: 1.0, metalness: 0 });
-  var ground = new THREE.Mesh(new THREE.CircleGeometry(32, 64), groundMat);
+  var ground = new THREE.Mesh(new THREE.CircleGeometry(46, 72), groundMat);
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
   scene.add(ground);
@@ -1633,7 +1771,7 @@
   // 먼 기슭 실루엣 (안개에 잠긴 언덕) — v8: 밝은 낮·조감 줌에서도 파란 벽처럼 보이지 않게 숲과 어울리는 먹빛 물빛으로
   //   · 기본 3인칭에서는 지평선 실루엣으로 보이고, 지도 줌아웃(zoomCur > 1.35)에서는 서서히 사라져 먼 지면·안개로 이어진다
   var hillMeshes = [];
-  [[-9, -19, 9, 5], [2, -22, 12, 6], [12, -18, 8, 4.4], [-16, -16, 7, 4]].forEach(function (h) {
+  [[-20, -40, 17, 8], [4, -46, 22, 9], [26, -38, 15, 7], [-34, -34, 13, 6]].forEach(function (h) {
     var hill = new THREE.Mesh(new THREE.ConeGeometry(h[2], h[3], 6), new THREE.MeshLambertMaterial({ color: 0x4a6258, flatShading: true, transparent: true, opacity: 1 }));
     hill.position.set(h[0], h[3] / 2 - 0.2, h[1]);
     hill.rotation.y = 0.4;
@@ -1646,13 +1784,13 @@
     var geo = new THREE.ConeGeometry(0.85, 4.2, 6);
     geo.translate(0, 2.1, 0);
     var m = new THREE.MeshLambertMaterial({ color: 0x2c423c, flatShading: true });
-    var COUNT = 36;
+    var COUNT = 56;
     var mesh = new THREE.InstancedMesh(geo, m, COUNT);
     var dm = new THREE.Object3D(), rng = makeRng(20261226);
     var n = 0, guard = 0;
-    while (n < COUNT && guard++ < 600) {
+    while (n < COUNT && guard++ < 1200) {
       var ang = rng() * Math.PI * 2;
-      var rad = 11.5 + rng() * 6.5;
+      var rad = 23 + rng() * 11;
       var fx = Math.cos(ang) * rad, fz = Math.sin(ang) * rad;
       if (fz > 3.0) continue;
       if (Math.abs(fx) < 3.4 && fz > -7.0) continue;
@@ -1956,6 +2094,7 @@
                   kneeL: null, kneeR: null, elbowL: null, elbowR: null, torso: null, head: null };
   var charMats = {};
   var charBodyTribe = null;
+  var charShape = {};   // v11: 체형 부위 참조(어깨·가슴·팔·허벅지·머리) — 종족마다 두께·너비를 다듬는다
   var ghostPool = [], ghostCursor = 0;
   // v9: 각진 사각뿔대 — 아래(밑면) 폭 wB×dB, 위 폭 wT×dT, 높이 h. 꼭짓점을 공유하지 않게 쪼개(crisp) 각진 면을 살린다
   function taperGeom(wB, dB, wT, dT, h) {
@@ -1982,6 +2121,11 @@
     if (flatZ) m.scale.z = flatZ;
     return m;
   }
+  var TRIBE_BODY_BUILD = {
+    giant: { body: [1.24, 1.12, 1.20], shoulder: 1.18, chest: 1.12, arm: 1.24, leg: 1.22, hip: 1.08, waist: 1.00, head: 0.92, hair: 1.0, muscle: 1.28 },
+    dwarf: { body: [0.84, 0.78, 0.84], shoulder: 0.82, chest: 0.80, arm: 0.78, leg: 0.82, hip: 0.84, waist: 0.82, head: 1.12, hair: 1.22, muscle: 0.50 },
+    human: { body: [1.00, 1.00, 1.00], shoulder: 1.00, chest: 1.00, arm: 1.00, leg: 1.00, hip: 1.00, waist: 1.00, head: 1.00, hair: 1.00, muscle: 0.88 }
+  };
   (function buildChar() {
     // v6: 피부·가죽·털결 PBR(색+노멀) — 지면·소품과 같은 야생 톤
     var skinMat = new THREE.MeshStandardMaterial({ map: scaleTex(skinPBR.color, 2, 2), normalMap: scaleTex(skinPBR.normal, 2, 2), color: 0xbd9068, roughness: 0.82, metalness: 0 });
@@ -2004,9 +2148,11 @@
     [-1, 1].forEach(function (side) {
       var leg = new THREE.Group(); leg.position.set(side * 0.105, 0.84, 0); charBody.add(leg);
       var thigh = taperCyl(0.098, 0.070, 0.38, pantsMat, 6, 0.92); leg.add(thigh);
+      charShape[side < 0 ? 'thighL' : 'thighR'] = thigh;
       var thighStrap = taperBox(0.155, 0.145, 0.16, 0.145, 0.045, darkMat); thighStrap.position.set(0, -0.205, 0.008); leg.add(thighStrap);
       var knee = new THREE.Group(); knee.position.set(0, -0.38, 0); leg.add(knee);
       var shin = taperCyl(0.064, 0.046, 0.37, pantsMat, 6, 0.92); knee.add(shin);
+      charShape[side < 0 ? 'shinL' : 'shinR'] = shin;
       // 장화 통 — 각진 가죽 기둥 + 무릎 아래 털 깃
       var bootShaft = taperBox(0.118, 0.13, 0.104, 0.114, 0.31, bootMat); bootShaft.position.set(0, -0.365, 0.006); knee.add(bootShaft);
       var cuff = taperBox(0.142, 0.148, 0.124, 0.132, 0.05, furMatC); cuff.position.set(0, -0.085, 0.006); knee.add(cuff);
@@ -2021,6 +2167,7 @@
     var skirt = taperBox(0.40, 0.285, 0.30, 0.20, 0.25, tunicMat); skirt.position.set(0, 0.74, 0); charBody.add(skirt);
     var skirtTrim = taperBox(0.415, 0.30, 0.405, 0.29, 0.035, furMatC); skirtTrim.position.set(0, 0.74, 0); charBody.add(skirtTrim);
     var belt = taperBox(0.325, 0.215, 0.33, 0.22, 0.07, darkMat); belt.position.set(0, 0.925, 0); charBody.add(belt);
+    charShape.pelvis = pelvis; charShape.skirt = skirt; charShape.skirtTrim = skirtTrim; charShape.belt = belt;
     var buckle = new THREE.Mesh(new THREE.BoxGeometry(0.066, 0.066, 0.03), trimMat); buckle.position.set(0, 0.955, 0.112); buckle.rotation.z = Math.PI / 4; charBody.add(buckle);
     var pouch = taperBox(0.085, 0.065, 0.075, 0.055, 0.105, furMatC); pouch.position.set(0.165, 0.855, 0.035); pouch.rotation.z = 0.10; charBody.add(pouch);
 
@@ -2029,11 +2176,13 @@
     var waist = taperBox(0.275, 0.18, 0.30, 0.195, 0.10, tunicMat); torso.add(waist);
     var chest = taperBox(0.30, 0.195, 0.435, 0.265, 0.29, tunicMat); chest.position.y = 0.10; torso.add(chest);
     var yoke = taperBox(0.445, 0.265, 0.50, 0.25, 0.10, tunicMat); yoke.position.y = 0.39; torso.add(yoke);
+    charShape.waist = waist; charShape.chest = chest; charShape.yoke = yoke;
     // 가슴 가죽 끈(가로·대각선)
     var chestBand = taperBox(0.30, 0.022, 0.325, 0.022, 0.04, darkMat); chestBand.position.set(0, 0.155, 0.112); torso.add(chestBand);
     var strapD = taperBox(0.05, 0.022, 0.05, 0.022, 0.46, darkMat); strapD.position.set(-0.02, 0.05, 0.127); strapD.rotation.z = -0.64; torso.add(strapD);
     // 털 숄(어깨 망토) — 어깨 위로 비스듬히 내려앉는 각진 털 판 + 양어깨 털 cap + 앞깃 V자 + 등 뒤 깃
     var mantleB = taperBox(0.52, 0.32, 0.40, 0.22, 0.13, furMatC); mantleB.position.set(0, 0.345, 0); torso.add(mantleB);
+    charShape.mantleB = mantleB;
     [-1, 1].forEach(function (s) {
       var cap = taperBox(0.13, 0.29, 0.065, 0.19, 0.075, furMatC); cap.position.set(s * 0.262, 0.44, 0.0); cap.rotation.z = s * -0.34; torso.add(cap);
       var tail = taperBox(0.15, 0.12, 0.11, 0.09, 0.22, furMatC); tail.position.set(s * 0.14, 0.27, -0.135); tail.rotation.x = -0.20; torso.add(tail);
@@ -2042,9 +2191,11 @@
 
     // ── 목 · 머리(각진 턱 + 콧등 + 눈썹 + 머리카락) ──
     var headG = new THREE.Group(); headG.position.set(0, 0.485, 0.005); torso.add(headG); charRig.head = headG;
+    charShape.headG = headG;
     var neck = taperCyl(0.046, 0.054, 0.105, skinMat, 6); neck.position.y = 0.10; headG.add(neck);
     var skull = new THREE.Mesh(new THREE.SphereGeometry(0.108, 7, 6), skinMat);
     skull.position.set(0, 0.205, 0.005); skull.scale.set(0.95, 1.08, 1.02); headG.add(skull);
+    charShape.skull = skull;
     var jaw = taperBox(0.098, 0.10, 0.152, 0.15, 0.095, skinMat); jaw.position.set(0, 0.09, 0.014); headG.add(jaw);
     var brow = taperBox(0.168, 0.035, 0.155, 0.045, 0.028, skinMat); brow.position.set(0, 0.228, 0.078); brow.rotation.x = 0.16; headG.add(brow);
     [-1, 1].forEach(function (s) {
@@ -2059,6 +2210,7 @@
     hairTop.position.set(0, 0.214, 0.002); hairTop.scale.set(0.99, 1.08, 1.05); headG.add(hairTop);
     var hairBack = new THREE.Mesh(new THREE.CylinderGeometry(0.107, 0.094, 0.17, 7), hairMat);
     hairBack.position.set(0, 0.175, -0.036); hairBack.scale.set(0.97, 1, 0.84); headG.add(hairBack);
+    charShape.hairTop = hairTop; charShape.hairBack = hairBack;
     [[-0.06, 0.258, 0.03, -0.45, 0.4], [0.03, 0.278, -0.01, -0.6, 0.1], [-0.02, 0.268, 0.072, -0.3, 0.2]].forEach(function (t) {
       var tuft = new THREE.Mesh(new THREE.ConeGeometry(0.034, 0.10, 4), hairMat);
       tuft.position.set(t[0], t[1], t[2]); tuft.rotation.set(t[3], 0, t[4]); headG.add(tuft);
@@ -2075,6 +2227,27 @@
       var hand = taperBox(0.062, 0.064, 0.072, 0.072, 0.085, skinMat); hand.position.set(0, -0.335, 0.006); elbow.add(hand);
       arm.rotation.z = s * 0.14;
       if (s < 0) { charRig.armL = arm; charRig.elbowL = elbow; } else { charRig.armR = arm; charRig.elbowR = elbow; }
+    });
+    // v11: 체형 근육 디테일 — 종족마다 크기·두께가 달라진다(거인 근육질 · 소인 날렵 · 평인 균형)
+    charShape.muscles = [];
+    function addMuscle(grp, geo, matr, x, y, z, sx, sy, sz, kind) {
+      var m = new THREE.Mesh(geo, matr);
+      m.position.set(x, y, z); m.scale.set(sx, sy, sz);
+      m.userData.baseVec = new THREE.Vector3(sx, sy, sz);
+      m.userData.basePos = new THREE.Vector3(x, y, z);
+      m.userData.muscleKind = kind || '';
+      grp.add(m); charShape.muscles.push(m);
+      return m;
+    }
+    addMuscle(torso, new THREE.SphereGeometry(0.085, 8, 6), tunicMat, -0.088, 0.255, 0.118, 1.15, 0.72, 0.52, 'pec');
+    addMuscle(torso, new THREE.SphereGeometry(0.085, 8, 6), tunicMat, 0.088, 0.255, 0.118, 1.15, 0.72, 0.52, 'pec');
+    addMuscle(torso, new THREE.SphereGeometry(0.082, 7, 6), furMatC, -0.285, 0.435, 0.0, 1.0, 0.9, 1.05, 'delt');
+    addMuscle(torso, new THREE.SphereGeometry(0.082, 7, 6), furMatC, 0.285, 0.435, 0.0, 1.0, 0.9, 1.05, 'delt');
+    [-1, 1].forEach(function (s) {
+      var armG = s < 0 ? charRig.armL : charRig.armR;
+      addMuscle(armG, new THREE.SphereGeometry(0.062, 7, 6), skinMat, 0, -0.135, 0.018, 0.95, 1.35, 0.85, 'bicep');
+      var legG = s < 0 ? charRig.legL : charRig.legR;
+      addMuscle(legG, new THREE.SphereGeometry(0.075, 7, 6), pantsMat, 0, -0.15, 0.05, 0.95, 1.45, 0.7, 'quad');
     });
     // 돌도끼 — 자루(목재) · 돌머리(각진 다면체) · 가죽 끈. 없으면 몽둥이를 든다
     charAxe = new THREE.Group();
@@ -2110,11 +2283,37 @@
     scene.add(charGroup);
     applyTribeBody();
   })();
-  // v9: 종족 체형 — 거인(크고 넓은 어깨) · 소인(작고 다부진 몸) · 평인(균형)
+  // v11: 3종족 체형을 뚜렷하게 — 거인(묵직한 근육질: 넓은 각진 어깨·두툼한 가슴·팔·허벅지) ·
+  //       소인(호빗처럼 아담하지만 날렵·슬림) · 평인(균형 잡힌 현대인 체형). 전원 사람.
+  //       키 높이(y)만 종족 배율을 그대로 쓰고, 부위별 두께·너비(x/z)로 실루엣을 가른다.
   function applyTribeBody() {
     var t = state.tribe || 'human';
-    var s = t === 'giant' ? [1.16, 1.12, 1.13] : (t === 'dwarf' ? [0.97, 0.805, 0.97] : [1.0, 1.0, 1.0]);
-    charBody.scale.set(s[0], s[1], s[2]);
+    var BB = TRIBE_BODY_BUILD || {};
+    var b = BB[t] || BB.human || { body: [1, 1, 1], shoulder: 1, chest: 1, arm: 1, leg: 1, hip: 1, waist: 1, head: 1, hair: 1, muscle: 1 };
+    charBody.scale.set(b.body[0], b.body[1], b.body[2]);
+    var cs = charShape;
+    if (cs.yoke) cs.yoke.scale.set(b.shoulder, 1, b.chest);
+    if (cs.mantleB) cs.mantleB.scale.set(b.shoulder, 1, b.chest);
+    if (cs.chest) cs.chest.scale.set(b.chest, 1, b.chest);
+    if (cs.waist) cs.waist.scale.set(b.waist, 1, b.waist);
+    if (cs.pelvis) cs.pelvis.scale.set(b.hip, 1, b.hip);
+    if (cs.skirt) cs.skirt.scale.set(b.hip, 1, b.hip);
+    if (cs.skirtTrim) cs.skirtTrim.scale.set(b.hip, 1, b.hip);
+    if (cs.belt) cs.belt.scale.set(b.hip, 1, b.hip);
+    if (cs.headG) cs.headG.scale.set(b.head, 1, b.head);
+    if (cs.hairTop) cs.hairTop.scale.set(0.99 * b.hair, 1.08, 1.05 * b.hair);
+    if (cs.hairBack) cs.hairBack.scale.set(0.97 * b.hair, 1, 0.84 * b.hair);
+    if (charRig.armL) { charRig.armL.position.x = -0.268 * b.shoulder; charRig.armL.scale.set(b.arm, 1, b.arm); }
+    if (charRig.armR) { charRig.armR.position.x = 0.268 * b.shoulder; charRig.armR.scale.set(b.arm, 1, b.arm); }
+    if (charRig.legL) charRig.legL.scale.set(b.leg, 1, b.leg);
+    if (charRig.legR) charRig.legR.scale.set(b.leg, 1, b.leg);
+    (cs.muscles || []).forEach(function (m) {
+      var v = m.userData.baseVec;
+      m.scale.set(v.x * b.muscle, v.y * b.muscle, v.z * b.muscle);
+      var bp = m.userData.basePos, k = m.userData.muscleKind;
+      if (k === 'pec') { m.position.x = bp.x * b.chest; m.position.z = bp.z * b.chest; }
+      else if (k === 'delt') { m.position.x = bp.x * b.shoulder; m.position.z = bp.z * b.chest; }
+    });
     charBodyTribe = t;
     rebuildGhosts();
   }
@@ -2272,12 +2471,24 @@
     var fk = Math.max(0, Math.min(1, state.fire / D.fire.max));
     return SAFE_R_MAX * (0.5 + 0.5 * fk);
   }
-  function makeMouseModel() {
+  // v11: 지역별 소동물 팔레트 — 같은 생태계 규칙(작은 소동물 먼저 → 뒤따라 큰 소동물)이지만 생김새·이름이 지역마다 다르다
+  var CRITTER_PAL = {
+    meadow:  { mouse: { fur: 0x4a423a, belly: 0x7d7265, pink: 0xb08678, eye: 0xe8dcc0, model: 'mouse' },
+               rabbit: { fur: 0x8a7a68, belly: 0xbfae94, eye: 0x0c0906, model: 'rabbit' } },
+    wetland: { mouse: { fur: 0x3c3a32, belly: 0x6b6654, pink: 0xa58c7c, eye: 0xe8dcc0, model: 'mouse' },
+               rabbit: { fur: 0x4f8f3a, belly: 0xc9d86a, eye: 0x141c0a, model: 'frog' } },
+    desert:  { mouse: { fur: 0xc9a26a, belly: 0xe8d2a2, pink: 0xc49078, eye: 0x2a1c10, model: 'mouse' },
+               rabbit: { fur: 0xc8a978, belly: 0xe9d4a8, eye: 0x1a120a, model: 'rabbit' } },
+    snow:    { mouse: { fur: 0xe8ecf0, belly: 0xffffff, pink: 0xc9b0b0, eye: 0x3a2c2c, model: 'mouse' },
+               rabbit: { fur: 0xeef2f6, belly: 0xffffff, eye: 0x2a2630, model: 'rabbit' } }
+  };
+  function makeMouseModel(pal) {
+    pal = pal || CRITTER_PAL.meadow.mouse;
     var g = new THREE.Group();
-    var furM = new THREE.MeshStandardMaterial({ color: 0x4a423a, roughness: 0.95 });
-    var bellyM = new THREE.MeshStandardMaterial({ color: 0x7d7265, roughness: 0.95 });
-    var pinkM = new THREE.MeshStandardMaterial({ color: 0xb08678, roughness: 0.85 });
-    var eyeM = new THREE.MeshBasicMaterial({ color: 0xe8dcc0 });
+    var furM = new THREE.MeshStandardMaterial({ color: pal.fur, roughness: 0.95 });
+    var bellyM = new THREE.MeshStandardMaterial({ color: pal.belly, roughness: 0.95 });
+    var pinkM = new THREE.MeshStandardMaterial({ color: pal.pink, roughness: 0.85 });
+    var eyeM = new THREE.MeshBasicMaterial({ color: pal.eye || 0xe8dcc0 });
     var body = new THREE.Mesh(new THREE.SphereGeometry(0.085, 7, 5), furM); body.scale.set(0.85, 0.82, 1.5); body.position.set(0, 0.10, -0.02); g.add(body);
     var head = new THREE.Mesh(new THREE.SphereGeometry(0.055, 7, 5), furM); head.scale.set(0.9, 0.85, 1.15); head.position.set(0, 0.115, 0.125); g.add(head);
     var snout = new THREE.Mesh(new THREE.ConeGeometry(0.032, 0.075, 5), bellyM); snout.rotation.x = Math.PI / 2; snout.position.set(0, 0.098, 0.185); g.add(snout);
@@ -2293,10 +2504,11 @@
     shadowOn(g);
     return g;
   }
-  function makeAmbientRabbitModel() {
+  function makeAmbientRabbitModel(pal) {
+    pal = pal || CRITTER_PAL.meadow.rabbit;
     var g = new THREE.Group();
-    var furM = new THREE.MeshStandardMaterial({ color: 0x8a7a68, roughness: 0.96 });
-    var bellyM = new THREE.MeshStandardMaterial({ color: 0xbfae94, roughness: 0.96 });
+    var furM = new THREE.MeshStandardMaterial({ color: pal.fur, roughness: 0.96 });
+    var bellyM = new THREE.MeshStandardMaterial({ color: pal.belly, roughness: 0.96 });
     var body = new THREE.Mesh(new THREE.SphereGeometry(0.15, 8, 6), furM); body.scale.set(0.82, 0.9, 1.35); body.position.set(0, 0.24, 0); g.add(body);
     var head = new THREE.Mesh(new THREE.SphereGeometry(0.095, 8, 6), furM); head.position.set(0, 0.40, 0.17); g.add(head);
     var muzzle = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.1, 5), bellyM); muzzle.rotation.x = Math.PI / 2; muzzle.position.set(0, 0.385, 0.25); g.add(muzzle);
@@ -2304,9 +2516,31 @@
       var ear = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.26, 0.022), furM); ear.position.set(s * 0.038, 0.56, 0.14); ear.rotation.z = s * 0.14; ear.rotation.x = -0.12; g.add(ear);
       var haunch = new THREE.Mesh(new THREE.SphereGeometry(0.095, 7, 5), furM); haunch.scale.set(0.62, 1.0, 1.25); haunch.position.set(s * 0.085, 0.17, -0.09); g.add(haunch);
       var foot = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.035, 0.19), furM); foot.position.set(s * 0.085, 0.02, 0.02); g.add(foot);
-      var eye = new THREE.Mesh(new THREE.SphereGeometry(0.018, 5, 4), new THREE.MeshBasicMaterial({ color: 0x0c0906 })); eye.position.set(s * 0.06, 0.42, 0.24); g.add(eye);
+      var eye = new THREE.Mesh(new THREE.SphereGeometry(0.018, 5, 4), new THREE.MeshBasicMaterial({ color: pal.eye || 0x0c0906 })); eye.position.set(s * 0.06, 0.42, 0.24); g.add(eye);
     });
     var tail = new THREE.Mesh(new THREE.IcosahedronGeometry(0.055, 0), bellyM); tail.position.set(0, 0.27, -0.21); g.add(tail);
+    shadowOn(g);
+    return g;
+  }
+  // v11: 습지 소동물 — 개구리(폴짝 뛰는 뒷다리 · 불룩한 눈 · 초록 등)
+  function makeFrogModel(pal) {
+    pal = pal || CRITTER_PAL.wetland.rabbit;
+    var g = new THREE.Group();
+    var bodyM = new THREE.MeshStandardMaterial({ color: pal.fur, roughness: 0.72 });
+    var bellyM = new THREE.MeshStandardMaterial({ color: pal.belly, roughness: 0.78 });
+    var darkM = new THREE.MeshBasicMaterial({ color: pal.eye || 0x141c0a });
+    var body = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6), bodyM);
+    body.scale.set(1.05, 0.72, 1.25); body.position.set(0, 0.16, 0.02); g.add(body);
+    var belly = new THREE.Mesh(new THREE.SphereGeometry(0.125, 7, 5), bellyM);
+    belly.scale.set(1.0, 0.5, 1.05); belly.position.set(0, 0.085, 0.06); g.add(belly);
+    [-1, 1].forEach(function (s) {
+      var eyeBulge = new THREE.Mesh(new THREE.SphereGeometry(0.055, 7, 5), bodyM); eyeBulge.position.set(s * 0.085, 0.30, 0.12); g.add(eyeBulge);
+      var eye = new THREE.Mesh(new THREE.SphereGeometry(0.022, 6, 4), darkM); eye.position.set(s * 0.095, 0.325, 0.155); g.add(eye);
+      var haunch = new THREE.Mesh(new THREE.SphereGeometry(0.085, 7, 5), bodyM);
+      haunch.scale.set(0.72, 0.9, 1.2); haunch.position.set(s * 0.145, 0.11, -0.10); g.add(haunch);
+      var foot = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.025, 0.17), bellyM); foot.position.set(s * 0.16, 0.015, 0.02); g.add(foot);
+      var fore = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.022, 0.14, 5), bodyM); fore.position.set(s * 0.1, 0.065, 0.15); fore.rotation.x = 0.5; g.add(fore);
+    });
     shadowOn(g);
     return g;
   }
@@ -2319,17 +2553,29 @@
   var critters = [], critterState = { darkT: 0, lastHint: 0, hintCd: 0 };
   function initCritters() {
     if (critters.length) return;
+    var clC = C.climateOf(state);
+    var palAll = CRITTER_PAL[clC.id] || CRITTER_PAL.meadow;
+    var defs = clC.critters || [];
     CRITTER_ORDER.forEach(function (kind) {
       var cfg = CRITTER_CFG[kind]; if (!cfg) return;
+      var def = null;
+      for (var di = 0; di < defs.length; di++) { if (defs[di].kind === kind) { def = defs[di]; break; } }
+      var pal = palAll[kind] || palAll.mouse;
       for (var i = 0; i < cfg.n; i++) {
-        var g = kind === 'mouse' ? makeMouseModel() : makeAmbientRabbitModel();
+        var g = pal.model === 'frog' ? makeFrogModel(pal) : (kind === 'mouse' ? makeMouseModel(pal) : makeAmbientRabbitModel(pal));
         g.visible = false; scene.add(g);
         var a = (i / cfg.n) * Math.PI * 2 + (kind === 'mouse' ? 0.4 : 1.7);
         var hr = ARENA.r - (kind === 'mouse' ? 0.55 + (i % 2) * 0.45 : 1.05);
         var hx = ARENA.x + Math.cos(a) * hr, hz = ARENA.z + Math.sin(a) * hr;
-        critters.push({ kind: kind, g: g, x: hx, z: hz, hx: hx, hz: hz, yaw: Math.atan2(FIRE_POS.x - hx, FIRE_POS.z - hz), t: i * 1.37, cyc: (i * 0.29) % 1, moving: false, spd: 0 });
+        critters.push({ kind: kind, name: def ? def.name : '들짐승', icon: def ? def.icon : '🐭', g: g, x: hx, z: hz, hx: hx, hz: hz, yaw: Math.atan2(FIRE_POS.x - hx, FIRE_POS.z - hz), t: i * 1.37, cyc: (i * 0.29) % 1, moving: false, spd: 0 });
       }
     });
+  }
+  // v11: 지역(기후)을 바꾸면 그 땅의 소동물로 갈아 끼운다
+  function rebuildCrittersForClimate() {
+    for (var ci = 0; ci < critters.length; ci++) { if (critters[ci].g && critters[ci].g.parent) critters[ci].g.parent.remove(critters[ci].g); }
+    critters = []; critterState = { darkT: 0, lastHint: 0, hintCd: 0 };
+    initCritters();
   }
   function updateCritters(dt, t) {
     initCritters();
@@ -2338,10 +2584,12 @@
     var on = state.opened && !!state.tribe && !battle.active && !opening.active;
     var stage = fk < 0.02 ? 3 : (fk < 0.42 ? 2 : (fk < 0.70 ? 1 : 0));
     if (on && stage === 3) critterState.darkT += dt; else critterState.darkT = Math.max(0, critterState.darkT - dt * 1.5);
-    // 한 줄 안내(숫자 없음) — 단계가 바뀔 때 한 번씩
+    // 한 줄 안내(숫자 없음) — 단계가 바뀔 때 한 번씩 (v11: 그 지역 소동물 이름으로)
+    var clCrit = C.climateOf(state).critters || [];
+    var cSmall = clCrit[0] || { name: '들쥐', icon: '🐭' }, cMid = clCrit[1] || { name: '들토끼', icon: '🐇' };
     if (on && stage !== critterState.lastHint) {
-      if (stage === 2) toast('🐭 불빛이 줄자 들쥐들이 어둠에서 슬쓸 기여 나온다… 불씨를 살리자', 2800);
-      else if (stage === 3) toast('🐭🐇 불이 꺼졌다 — 들쥐에 이어 들토끼도 거점으로 다가온다', 3000);
+      if (stage === 2) toast(cSmall.icon + ' 불빛이 줄자 ' + cSmall.name + '들이 어둠에서 슬쓸 기어 나온다… 불씨를 살리자', 2800);
+      else if (stage === 3) toast('🐭🐇 불이 꺼졌다 — ' + cSmall.name + '에 이어 ' + cMid.name + '도 거점으로 다가온다', 3000);
       critterState.lastHint = stage;
     }
     var sR = safeRadius();
@@ -2472,7 +2720,8 @@
   var PLAYER_R = 0.30;
   // v8(15:09 지시): 기본 이동을 경쾌한 달리기 기준으로 올리고, 웅크리기일 때만 조용히 천천히
   var WALK_SPEED = 2.6, RUN_SPEED = 4.0, CROUCH_SPEED = 0.95;
-  var BOUND_C = { x: 0, z: -0.35 }, BOUND_R = 8.3, CAM_BOUND_R = 9.8;
+  // v11: 넓은 맵 — 반경 24.5m (거점·숲·바위 지대·풀밭·물가·사냥터 6개 구역)
+  var BOUND_C = { x: 0, z: -0.35 }, BOUND_R = 24.5, CAM_BOUND_R = 26.5;
   // v9(22:25~22:26 지시): 거점(모닥불)과 분리된 전용 사냥터(전투 필드) — 모닥불에서 약 8.7m 떨어진 탁 트인 마른풀 초원
   var ARENA = { x: 7.4, z: 4.4, r: 3.7 };
   // v10: 사냥터 입구 깃발을 흙길 입구(4.95, 2.85)에서 길 오른쪽 바깥 2.4m + 거점 쪽 0.6m 물러난 자리로 — 대치(전투) 시야에서 완전히 빠진다
@@ -2620,7 +2869,7 @@
     m.map = set.color; m.normalMap = set.normal || null;
     if (set.rough) m.roughnessMap = set.rough; else m.roughness = 0.94;
     if (m.normalMap && m.normalScale && m.normalScale.set) m.normalScale.set(p.ns || 0.8, p.ns || 0.8);
-    m.userData = { kind: p.t, uv: p.uv || 0.05, ns: p.ns || 0.8 };
+    m.userData = { kind: p.t, uv: p.uv || 0.05, ns: p.ns || 0.8, baseColor: p.c };
     _matCache[key] = m;
     return m;
   }
@@ -2875,10 +3124,11 @@
     colliders.push({ x: FIRE_POS.x, z: FIRE_POS.z, r: 0.92, tall: false });
     colliders.push({ x: -1.72, z: 1.5, r: 0.68, tall: false });
     colliders.push({ x: BURN_POS.x, z: BURN_POS.z, r: 0.34, tall: true });
-    NODE_DEFS.forEach(function (nd) {
+    nodes.forEach(function (nd) {
       // v7: 풀섶은 작고 납작해서 충돌 반경을 작게(0.5x) — 전진 거점 도착 좌표가 풀섶과 겹치지 않게
-      var rr = nd.type === 'fiber' ? nd.hitR * 0.5 : (nd.type === 'berrybush' ? nd.hitR * 0.72 : (nd.type === 'tree' ? nd.hitR * 0.88 : nd.hitR * 0.82));
-      colliders.push({ x: nd.x, z: nd.z, r: rr, tall: nd.type === 'tree' });
+      var hr = nd.type === 'fiber' ? 0.7 : (nd.type === 'berrybush' ? 0.75 : (nd.type === 'tree' ? 1.05 : (nd.type === 'spring' ? 0.8 : (nd.type === 'farrock' ? 0.9 : 0.85))));
+      var rr = nd.type === 'fiber' ? hr * 0.5 : (nd.type === 'berrybush' ? hr * 0.72 : (nd.type === 'tree' ? hr * 0.88 : hr * 0.82));
+      colliders.push({ x: nd.pos.x, z: nd.pos.z, r: rr, tall: nd.type === 'tree' });
     });
     DECOR.forEach(function (d) {
       var r = DECOR_R[d.m];
@@ -2901,9 +3151,49 @@
     }
     return g;
   }
+  // v11: 기후별 나무·바위 모델 갈래 (초원은 v10 NODE_MODEL 그대로)
+  var CLIMATE_MODEL_OVERRIDE = {
+    wetland: { tree: ['oak_a', 'oak_b', 'oak_a', 'oak_b', 'oak_a'], rock: ['rock_d', 'rock_b', 'rock_c', 'rock_a', 'rock_e'], berrybush: ['bush_a', 'bush_b'] },
+    desert:  { tree: ['oak_b', 'oak_a'], rock: ['rock_e', 'rock_b', 'rock_c', 'rock_d', 'rock_a'], fiber: ['grass_b'] },
+    snow:    { tree: ['pine_a', 'pine_b', 'pine_c', 'pine_a', 'pine_b'], rock: ['rock_d', 'rock_e', 'rock_b', 'rock_c'], berrybush: ['bush_b', 'bush_a'] }
+  };
+  var TYPE_FALLBACK_MODEL = {
+    tree: ['pine_c', 'oak_a', 'oak_b', 'pine_b'],
+    rock: ['rock_d', 'rock_b', 'rock_c', 'rock_a', 'rock_e'],
+    farrock: ['rock_e', 'rock_d'],
+    fiber: ['grass_b'],
+    berrybush: ['bush_b', 'bush_a']
+  };
+  function nodeModelSpec(node, orderIdx) {
+    var cid = state.climate || 'meadow';
+    var ov = CLIMATE_MODEL_OVERRIDE[cid] && CLIMATE_MODEL_OVERRIDE[cid][node.type];
+    if (ov && ov.length) {
+      var mname = ov[orderIdx % ov.length];
+      var base = { m: mname, yaw: (orderIdx * 1.3) % 6.28 };
+      if (node.type === 'tree') base.h = 3.3 + (orderIdx % 3) * 0.25;
+      else if (node.type === 'rock') base.w = 1.15 + (orderIdx % 3) * 0.08;
+      else if (node.type === 'farrock') base.w = 1.05;
+      else if (node.type === 'fiber') { base.h = 0.78; base.squashXZ = 0.72; base.theme = 'straw'; }
+      else if (node.type === 'berrybush') { base.h = 0.72; base.berries = true; }
+      return base;
+    }
+    if (NODE_MODEL[node.id]) return NODE_MODEL[node.id];
+    var list = TYPE_FALLBACK_MODEL[node.type];
+    if (!list) return null;
+    var m2 = list[orderIdx % list.length], sp = { m: m2, yaw: (orderIdx * 1.7) % 6.28 };
+    if (node.type === 'tree') sp.h = 3.15 + (orderIdx % 3) * 0.2;
+    else if (node.type === 'rock') sp.w = 1.12 + (orderIdx % 2) * 0.1;
+    else if (node.type === 'farrock') sp.w = 1.05;
+    else if (node.type === 'fiber') { sp.h = 0.78; sp.squashXZ = 0.72; sp.theme = 'straw'; }
+    else if (node.type === 'berrybush') { sp.h = 0.72; sp.berries = true; }
+    return sp;
+  }
   function upgradeNodes() {
+    var counts = {};
     for (var i = 0; i < nodes.length; i++) {
-      var node = nodes[i], spec = NODE_MODEL[node.id];
+      var node = nodes[i];
+      var oi = counts[node.type] || 0; counts[node.type] = oi + 1;
+      var spec = nodeModelSpec(node, oi);
       if (!spec || !MODELS[spec.m]) continue;
       var inst = instantiateModel(spec.m, { theme: spec.theme });
       if (!inst) continue;
@@ -2951,11 +3241,7 @@
     });
   }
   function addDecals() {
-    for (var i = 0; i < nodes.length; i++) {
-      var n = nodes[i];
-      var r = (n.type === 'tree' ? 1.1 : n.type === 'spring' ? 0.95 : n.type === 'berrybush' ? 0.62 : n.type === 'fiber' ? 0.46 : 0.85) * n.scale;
-      nodeDecals.push({ mesh: makeDecal(n.pos.x, n.pos.z, r, 0.5), r: r, node: n });
-    }
+    addNodeDecals();
     makeDecal(FIRE_POS.x, FIRE_POS.z, 1.05, 0.55);
     makeDecal(-1.72, 1.5, 0.72, 0.5);
     outpostDecal = makeDecal(OUTPOST_POS.x, OUTPOST_POS.z, 1.5, 0.5);
@@ -2974,15 +3260,15 @@
     if (!MODELS.grass_b || !grassProc) return;
     var parts = templateParts(MODELS.grass_b);
     if (!parts.length) return;
-    var COUNT = 200;
+    var COUNT = 216;
     var rng = makeRng(7771);
     var data = [];
     var FIRE_X = 0, FIRE_Z = 0.42;
     for (var i = 0; i < COUNT; i++) {
       var x, z, tries = 0;
       do {
-        x = (rng() - 0.5) * 11.5;
-        z = (rng() - 0.5) * 9.5 - 0.4;
+        x = (rng() - 0.5) * 17;
+        z = (rng() - 0.5) * 15 - 0.4;
         tries++;
       } while (tries < 14 && Math.sqrt((x - FIRE_X) * (x - FIRE_X) + (z - FIRE_Z) * (z - FIRE_Z)) < 1.4);
       data.push({ x: x, z: z, s: 1.05 + rng() * 0.9, ry: rng() * 6.28, ph: rng() * 6.28 });
@@ -3069,12 +3355,12 @@
   }
   function buildFarForest() {
     if (!MODELS.pine_far || !farForestProc) return;
-    var COUNT = 36;
+    var COUNT = 52;
     var rng = makeRng(20261226);
     var spots = [], n = 0, guard = 0;
-    while (n < COUNT && guard++ < 600) {
+    while (n < COUNT && guard++ < 1200) {
       var ang = rng() * Math.PI * 2;
-      var rad = 11.5 + rng() * 6.5;
+      var rad = 23 + rng() * 11;
       var fx = Math.cos(ang) * rad, fz = Math.sin(ang) * rad;
       if (fz > 3.0) continue;
       if (Math.abs(fx) < 3.4 && fz > -7.0) continue;
@@ -3128,6 +3414,7 @@
     buildFarForest();
     addDecals();
     buildHuntField();   // v9: 거점과 분리된 사냥터(전투 필드) — 마른풀 초원·흙길·경계 표지
+    try { applyVisualProfile(true); } catch (e) {}
   }
   // ═════════════════════ v9: 사냥터 초원(전투 필드) ═════════════════════
   //  · 모닥불 거점(초록 이끼 흙)에서 약 8.7m 떨어진 곳에 탁 트인 원형 초원을 만든다.
@@ -3251,29 +3538,529 @@
     setTimeout(function () { if (!assetsState.ready) finishAssetLoad(); }, 8000);
   }
 
-  // ── 노드(채집 대상) ──
-  var NODE_DEFS = [
-    { id: 'tree-1', type: 'tree', x: -2.45, z: -1.05, scale: 1.0, top: 3.3, hitR: 1.05, hitY: 1.5 },
-    { id: 'tree-2', type: 'tree', x: 2.35, z: -1.55, scale: 0.92, top: 3.3, hitR: 1.05, hitY: 1.5 },
-    { id: 'tree-3', type: 'tree', x: -0.55, z: -2.2, scale: 0.94, top: 3.3, hitR: 1.0, hitY: 1.4 },
-    { id: 'rock-1', type: 'rock', x: 2.35, z: 0.95, scale: 1.0, top: 0.95, hitR: 0.85, hitY: 0.35 },
-    { id: 'rock-2', type: 'rock', x: -2.55, z: 0.9, scale: 0.85, top: 0.95, hitR: 0.8, hitY: 0.32 },
-    { id: 'rock-3', type: 'rock', x: 1.45, z: -3.05, scale: 0.72, top: 0.95, hitR: 0.75, hitY: 0.28 },
-    { id: 'fiber-1', type: 'fiber', x: -1.25, z: 2.35, scale: 1.0, top: 0.85, hitR: 0.7, hitY: 0.3 },
-    { id: 'fiber-2', type: 'fiber', x: 2.45, z: 2.55, scale: 1.0, top: 0.85, hitR: 0.7, hitY: 0.3 },
-    // 불빛 밖 조금 먼 곳의 자원 하나
-    { id: 'farrock-1', type: 'farrock', x: -2.95, z: -2.95, scale: 1.2, top: 0.95, hitR: 0.9, hitY: 0.4 },
-    // v1 생존: 거점의 샘물(물) · 열매 덤불(열매) — 회복 포션 재료
-    { id: 'spring-1', type: 'spring', x: -1.2, z: -1.45, scale: 1.0, top: 0.30, hitR: 0.8, hitY: 0.12 },
-    { id: 'berry-1', type: 'berrybush', x: -0.2, z: -3.45, scale: 1.0, top: 0.75, hitR: 0.75, hitY: 0.3 }
+  // ═════════════════════ v11: 넓은 맵 구역 · 4대 기후 세계(바닥·오브젝트·물·눈) ═════════════════════
+  var ZONES = [
+    { id: 'camp',   name: '거점',       ico: '🔥', x: 0,     z: 0.42,  r: 4.4 },
+    { id: 'grass',  name: '풀밭',       ico: '🌾', x: -12.5, z: 7.0,   r: 6.2 },
+    { id: 'forest', name: '숲',         ico: '🌲', x: -9.5,  z: -11.5, r: 6.0 },
+    { id: 'rocky',  name: '바위 지대',  ico: '🪨', x: 13.0,  z: -10.5, r: 6.0 },
+    { id: 'water',  name: '물가',       ico: '💧', x: 1.5,   z: -18.0, r: 5.2 },
+    { id: 'hunt',   name: '사냥터',     ico: '⚔️', x: 7.4,   z: 4.4,   r: 3.7 }
   ];
+  function zoneOf(x, z) {
+    var best = ZONES[0], bd = 1e9;
+    for (var i = 0; i < ZONES.length; i++) {
+      var zn = ZONES[i], d = Math.sqrt((x - zn.x) * (x - zn.x) + (z - zn.z) * (z - zn.z)) - zn.r;
+      if (d < bd) { bd = d; best = zn; }
+    }
+    return best;
+  }
+  // 기후·계절별 시각 프로필 — 바닥·잎·풀·바위·물 색, 물높이, 눈/얼음 여부 (초원 spring 은 v10 색 그대로)
+  //   tint+*Mix: 잎·풀·바위·껍질의 텍스처를 그 기후 색으로 물들인다(0 = 원본 텍스처 그대로).
+  var CLIMATE_PROFILE = {
+    meadow: {
+      base: { ground: 'meadow', groundTint: '#a8b59b', dirt: '#c4b59d', farGround: '#66754e', hill: '#4a6258', farCone: '#2c423c',
+              rockMul: '#ffffff', barkMul: '#ffffff', rockTint: '#a8aaa2', rockMix: 0, barkTint: '#8a7a68', barkMix: 0,
+              leafTint: '#6f9a55', leafMix: 0, leaf0Tint: '#5d8a4a', leaf0Mix: 0, grassTint: '#8aa860', grassMix: 0,
+              natLeafMul: '#ffffff', natGrassMul: '#ffffff',
+              grassPal: [0xd4dcc0, 0xbcc9a4, 0xe2e6cc, 0xaebd92, 0xc6cfac, 0xd8ddbc], water: '#c2d4d8', waterEm: '#08161f', stream: '#9fc4d4' },
+      seasons: {
+        spring: {},
+        summer: { groundTint: '#9fb67e', farGround: '#587244', hill: '#465f45', farCone: '#2f4a3a', leafTint: '#4f8c3c', leafMix: 0.36, leaf0Tint: '#427a36', leaf0Mix: 0.34, grassTint: '#6f9a45', grassMix: 0.26, natLeafMul: '#dff5d2', natGrassMul: '#e2f2c8', grassPal: [0xbfd99e, 0xa6c98c, 0xd4e6b4, 0x9ac07e, 0xb6d194, 0xc8de9e] },
+        autumn: { groundTint: '#c2aa80', farGround: '#8a6a40', hill: '#7a5c3a', farCone: '#6e5230', leafTint: '#d98a2e', leafMix: 0.86, leaf0Tint: '#c47a2a', leaf0Mix: 0.8, grassTint: '#b99a4a', grassMix: 0.66, natLeafMul: '#ffe2b0', natGrassMul: '#f0dca8', grassPal: [0xd9c07a, 0xc9a85c, 0xe8d28e, 0xbfa052, 0xd2b46a, 0xe2cc84], water: '#a8c2d0' },
+        winter: { ground: 'snow', groundTint: '#ffffff', farGround: '#c4d0dc', hill: '#a9b8c8', farCone: '#8fa2b4', rockTint: '#b9c6d4', rockMix: 0.5, barkTint: '#8f8a84', barkMix: 0.25,
+                  leafTint: '#f2f8fc', leafMix: 0.94, leaf0Tint: '#e8f0f6', leaf0Mix: 0.92, grassTint: '#f0f6fb', grassMix: 0.93, natLeafMul: '#dfeffc', natGrassMul: '#d8e4ec',
+                  grassPal: [0xdde8f0, 0xc9d8e4, 0xeef5fa, 0xbccbda, 0xd2e0ea, 0xe8f0f6], water: '#cfe4ee', stream: '#dbeaf2', dirt: '#b8b4ac' }
+      }
+    },
+    wetland: {
+      base: { ground: 'wetland', groundTint: '#ffffff', dirt: '#a89c80', farGround: '#46543e', hill: '#3c5145', farCone: '#283e36',
+              rockMul: '#ffffff', barkMul: '#ffffff', rockTint: '#6f7a68', rockMix: 0.32, barkTint: '#7e7666', barkMix: 0.2,
+              leafTint: '#3f7a4a', leafMix: 0.5, leaf0Tint: '#356e42', leaf0Mix: 0.46, grassTint: '#5f8a4a', grassMix: 0.45,
+              natLeafMul: '#b8e0ae', natGrassMul: '#c2dca8',
+              grassPal: [0x86a86a, 0x74965c, 0x9ab878, 0x688a54, 0x8eb070, 0xa4c080], water: '#7a8f5c', waterEm: '#0a1408', stream: '#7a9a6a', waterScale: 1.0, waterOp: 0.94 },
+      seasons: {
+        rainy: { groundTint: '#b9c9b6', farGround: '#3d4c38', hill: '#35483c', leafTint: '#2f6e40', leafMix: 0.56, leaf0Tint: '#2a6238', leaf0Mix: 0.52, grassTint: '#4f7a42', grassMix: 0.5, natLeafMul: '#a2dc9c', natGrassMul: '#a6d090', waterScale: 1.14, waterOp: 1.0, water: '#6a8250', dirt: '#8e927a' },
+        dry: { groundTint: '#f2e8c8', farGround: '#5e6448', hill: '#4e5a40', leafTint: '#6f8a4a', leafMix: 0.46, leaf0Tint: '#5f7c42', leaf0Mix: 0.44, grassTint: '#a8a05e', grassMix: 0.58, natLeafMul: '#d2dca8', natGrassMul: '#ded6a4', waterScale: 0.70, waterOp: 0.82, water: '#8a9a5c', dirt: '#c8b890' }
+      }
+    },
+    desert: {
+      base: { ground: 'desert', groundTint: '#ffffff', dirt: '#d9bc8c', farGround: '#c9a468', hill: '#b8925a', farCone: '#a8854c',
+              rockMul: '#ffffff', barkMul: '#ffffff', rockTint: '#c98f52', rockMix: 0.55, barkTint: '#a88960', barkMix: 0.32,
+              leafTint: '#b0a050', leafMix: 0.82, leaf0Tint: '#a09448', leaf0Mix: 0.8, grassTint: '#c8aa5c', grassMix: 0.84,
+              natLeafMul: '#ddd49c', natGrassMul: '#e8d69a',
+              grassPal: [0xd2bd7a, 0xc4a860, 0xe2cf90, 0xb89c54, 0xccb46a, 0xdcc884], water: '#4e9c9a', waterEm: '#08201e', stream: '#58a8a2' },
+      seasons: {
+        heat: { groundTint: '#ffe8bc', farGround: '#dcb272', hill: '#c89a58', leafTint: '#c2ac54', leafMix: 0.84, leaf0Tint: '#b4a04c', leaf0Mix: 0.82, grassTint: '#d2b060', grassMix: 0.86, natGrassMul: '#f4e0a4', water: '#4aa6a0' },
+        cool: { groundTint: '#eedcb4', farGround: '#bd9c64', hill: '#a98a5a', leafTint: '#9c9650', leafMix: 0.76, leaf0Tint: '#8e8c48', leaf0Mix: 0.74, grassTint: '#b8a25e', grassMix: 0.78, natGrassMul: '#d2cc9c', water: '#5a9aa8' }
+      }
+    },
+    snow: {
+      base: { ground: 'snow', groundTint: '#ffffff', dirt: '#c8d2dc', farGround: '#cfdbe6', hill: '#b4c2d2', farCone: '#8ea0b2',
+              rockMul: '#ffffff', barkMul: '#ffffff', rockTint: '#a8b8c8', rockMix: 0.5, barkTint: '#8e8882', barkMix: 0.28,
+              leafTint: '#e8f2f6', leafMix: 0.92, leaf0Tint: '#dce8ee', leaf0Mix: 0.9, grassTint: '#e8f0f6', grassMix: 0.92,
+              natLeafMul: '#cfe0dc', natGrassMul: '#c8d6d6',
+              grassPal: [0xd8e2e8, 0xc4d2dc, 0xe8f0f6, 0xb8c8d4, 0xcfdbe4, 0xe2ebf2], water: '#bfe0f0', waterEm: '#102a38', stream: '#c8e6f2' },
+      seasons: {
+        winter: { groundTint: '#ffffff', farGround: '#dbe5ee', hill: '#c2d0de', leafTint: '#f4fafd', leafMix: 0.95, leaf0Tint: '#eaf2f7', leaf0Mix: 0.94, grassTint: '#f2f8fc', grassMix: 0.95, natLeafMul: '#e2f0ee', waterScale: 1.0, dirt: '#d4dce4' },
+        thaw: { groundTint: '#d2dad8', farGround: '#aeb8bc', hill: '#9eacb6', leafTint: '#a8c0a8', leafMix: 0.72, leaf0Tint: '#98b298', leaf0Mix: 0.7, grassTint: '#a8b89a', grassMix: 0.7, natLeafMul: '#c0d8be', natGrassMul: '#b6c8a6', waterScale: 0.9, dirt: '#a8a898' }
+      }
+    }
+  };
+  var CLIMATE_GROUND_TEX = {};
+  (function buildClimateGroundTex() {
+    // 습지 — 젖은 진흙·이끼 물기
+    CLIMATE_GROUND_TEX.wetland = texFrom(paintCanvas(256, function (u, v) {
+      var big = fbm(u * 4, v * 4, 4, 4, 311), mid = fbm(u * 11, v * 11, 3, 11, 323), fine = fbm(u * 40, v * 40, 2, 40, 337);
+      var c = mix3([48, 54, 36], [92, 98, 64], big);
+      c = mix3(c, [48, 58, 50], clamp01((mid - 0.5) * 3.4) * 0.75);
+      c = mix3(c, [76, 82, 52], clamp01((fbm(u * 7, v * 7, 2, 7, 347) - 0.56) * 3.0) * 0.5);
+      var light = 0.82 + 0.34 * fine;
+      return [c[0] * light, c[1] * light, c[2] * light];
+    }), [14, 14]);
+    // 사막 — 따뜻한 모래결 + 바람결 물결
+    CLIMATE_GROUND_TEX.desert = texFrom(paintCanvas(256, function (u, v) {
+      var big = fbm(u * 4, v * 4, 3, 4, 411), fine = fbm(u * 36, v * 36, 2, 36, 427);
+      var ripple = 0.5 + 0.5 * Math.sin((v * 18 + fbm(u * 3, v * 3, 2, 3, 431) * 2.4) * Math.PI * 2);
+      var c = mix3([186, 150, 90], [230, 198, 132], big * 0.7 + 0.3 * ripple);
+      var light = 0.9 + 0.2 * fine;
+      c = [c[0] * light, c[1] * light, c[2] * light * 0.96];
+      if (hash2(Math.floor(u * 256), Math.floor(v * 256), 441) > 0.994) c = mix3(c, [250, 236, 206], 0.7);
+      return c;
+    }), [14, 14]);
+    // 설원 — 눈결 + 푸른 그림자
+    CLIMATE_GROUND_TEX.snow = texFrom(paintCanvas(256, function (u, v) {
+      var big = fbm(u * 4, v * 4, 4, 4, 511), fine = fbm(u * 30, v * 30, 2, 30, 523);
+      var c = mix3([196, 210, 226], [248, 251, 255], big);
+      var light = 0.96 + 0.08 * fine;
+      c = [c[0] * light, c[1] * light, c[2] * light];
+      if (hash2(Math.floor(u * 256), Math.floor(v * 256), 531) > 0.995) c = [255, 255, 255];
+      return c;
+    }), [14, 14]);
+    CLIMATE_GROUND_TEX.meadow = groundTex;
+  })();
+  var climateGroups = {}, climateRefs = {};
+  function makeWaterMat(color, emissive, opacity) {
+    var m = new THREE.MeshStandardMaterial({
+      map: waterTex, normalMap: waterRippleTex, color: color, roughness: 0.16, metalness: 0.12,
+      envMap: WATER_ENV || null, envMapIntensity: 1.15, transparent: true, opacity: opacity === undefined ? 0.9 : opacity,
+      emissive: emissive || 0x08161f, emissiveIntensity: 0.35
+    });
+    if (m.normalScale && m.normalScale.set) m.normalScale.set(0.85, 0.85);
+    return m;
+  }
+  function addFlatDisc(parent, x, z, rx, rz, y, matr, rot) {
+    var m = new THREE.Mesh(new THREE.CircleGeometry(1, 30), matr);
+    m.rotation.x = -Math.PI / 2; if (rot) m.rotation.z = rot;
+    m.position.set(x, y || 0.055, z); m.scale.set(rx, rz, 1);
+    m.renderOrder = 2; parent.add(m); return m;
+  }
+  function makeMangrove(seed) {
+    var g = new THREE.Group();
+    var rng = makeRng(900 + seed * 13);
+    var trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.22, 1.7, 6), barkDarkMat);
+    trunk.position.y = 0.95; trunk.rotation.z = (rng() - 0.5) * 0.24; g.add(trunk);
+    for (var r = 0; r < 5; r++) {
+      var ra = (r / 5) * Math.PI * 2 + seed;
+      var root = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.85, 4), barkDarkMat);
+      root.position.set(Math.cos(ra) * 0.26, 0.36, Math.sin(ra) * 0.26);
+      root.rotation.set(Math.sin(ra) * 0.7, 0, -Math.cos(ra) * 0.7); g.add(root);
+    }
+    for (var i = 0; i < 5; i++) {
+      var a = i * 1.26 + seed * 0.7;
+      var blob = rockBlob(0.62 + (i % 2) * 0.14, seed * 7 + i, 1.25, 0.62, 1.15, Math.cos(a) * 0.55, 2.05 + (i % 2) * 0.22, Math.sin(a) * 0.55, [i * 0.4, i * 0.9, 0], leafMats[i % 2]);
+      g.add(blob);
+    }
+    var top = rockBlob(0.55, seed * 11 + 3, 1.2, 0.6, 1.1, 0, 2.42, 0, [0.2, 0.5, 0], leafMats[2]);
+    g.add(top);
+    return shadowOn(g);
+  }
+  function makePalm(seed) {
+    var g = new THREE.Group();
+    var trunkM = new THREE.MeshStandardMaterial({ map: barkTex, color: 0xa8865c, roughness: 0.95 });
+    var lean = 0.12 + (seed % 3) * 0.05;
+    var segs = 5;
+    for (var i = 0; i < segs; i++) {
+      var t = new THREE.Mesh(new THREE.CylinderGeometry(0.07 - i * 0.006, 0.1 - i * 0.007, 0.56, 6), trunkM);
+      t.position.set(Math.sin(lean * i * 0.5) * 0.36, 0.26 + i * 0.5, 0); t.rotation.z = -lean * i * 0.16; g.add(t);
+    }
+    var topY = 0.26 + segs * 0.5 - 0.1, topX = Math.sin(lean * segs * 0.28) * 0.4;
+    var frondM = new THREE.MeshStandardMaterial({ color: 0x4f8a44, roughness: 0.9, side: THREE.DoubleSide });
+    for (var f = 0; f < 7; f++) {
+      var a = (f / 7) * Math.PI * 2 + seed;
+      var frond = new THREE.Mesh(new THREE.ConeGeometry(0.13, 1.35, 4), frondM);
+      frond.scale.set(1, 1, 0.3);
+      frond.position.set(topX + Math.cos(a) * 0.52, topY + 0.08, Math.sin(a) * 0.52);
+      frond.rotation.set(Math.sin(a) * 1.18, -a, -Math.cos(a) * 1.18);
+      g.add(frond);
+    }
+    return shadowOn(g);
+  }
+  function makeCactus(seed) {
+    var g = new THREE.Group();
+    var gm = new THREE.MeshStandardMaterial({ color: 0x4f8f4a, roughness: 0.85 });
+    var fm = new THREE.MeshStandardMaterial({ color: 0xe07a8a, roughness: 0.7 });
+    var h = 1.25 + (seed % 3) * 0.28;
+    var trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.16, h, 7), gm); trunk.position.y = h / 2; g.add(trunk);
+    var cap = new THREE.Mesh(new THREE.SphereGeometry(0.13, 7, 5), gm); cap.position.y = h; g.add(cap);
+    [-1, 1].forEach(function (s, si) {
+      if ((seed + si) % 3 === 0) return;
+      var ah = h * (0.42 + si * 0.08), ay = h * (0.42 + si * 0.1);
+      var arm = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.42, 6), gm);
+      arm.rotation.z = s * Math.PI / 2; arm.position.set(s * 0.26, ay, 0); g.add(arm);
+      var up = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.075, ah, 6), gm);
+      up.position.set(s * 0.44, ay + ah / 2, 0); g.add(up);
+      var c2 = new THREE.Mesh(new THREE.SphereGeometry(0.07, 6, 4), gm); c2.position.set(s * 0.44, ay + ah, 0); g.add(c2);
+    });
+    var fl = new THREE.Mesh(new THREE.SphereGeometry(0.055, 6, 4), fm); fl.position.y = h + 0.12; g.add(fl);
+    return shadowOn(g);
+  }
+  function makeSnowPine(seed) {
+    var g = new THREE.Group();
+    var trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.24, 1.5, 7), barkDarkMat); trunk.position.y = 0.75; g.add(trunk);
+    var snowM = new THREE.MeshStandardMaterial({ color: 0xf4f8fc, roughness: 0.95 });
+    var tiers = [[1.02, 0.9, 1.45], [0.84, 0.82, 1.95], [0.64, 0.74, 2.42], [0.44, 0.66, 2.84], [0.26, 0.56, 3.2]];
+    for (var i = 0; i < tiers.length; i++) {
+      var t = tiers[i];
+      var cone = new THREE.Mesh(new THREE.ConeGeometry(t[0], t[1], 8), leafMats[(seed + i) % 2]);
+      cone.position.y = t[2]; cone.rotation.y = seed * 0.6 + i * 0.5; g.add(cone);
+      var cap = new THREE.Mesh(new THREE.ConeGeometry(t[0] * 0.74, t[1] * 0.52, 8), snowM);
+      cap.position.y = t[2] + t[1] * 0.26; cap.rotation.y = cone.rotation.y; g.add(cap);
+    }
+    return shadowOn(g);
+  }
+  var rockBlobSnowMat = new THREE.MeshStandardMaterial({ map: rockTex, color: 0xb8c6d6, roughness: 1.0 });
+  function buildClimateWorld() {
+    ['meadow', 'wetland', 'desert', 'snow'].forEach(function (cid) {
+      var g = new THREE.Group(); g.visible = false; scene.add(g); climateGroups[cid] = g;
+    });
+    // ── 초원: 시냇물 + 들꽃 ──
+    (function () {
+      var g = climateGroups.meadow;
+      climateRefs.meadowStreamMat = makeWaterMat(0x9fc4d4, 0x0a1a24, 0.88);
+      addFlatDisc(g, 1.5, -18.0, 11.5, 1.9, 0.052, climateRefs.meadowStreamMat, 0.34);
+      for (var i = 0; i < 10; i++) {
+        var t = i / 9, x = 1.5 + Math.cos(0.34) * (t - 0.5) * 20, z = -18.0 - Math.sin(0.34) * (t - 0.5) * 20;
+        var side = (i % 2) ? 1 : -1, sx = x + Math.sin(0.34) * side * 2.0, sz = z - Math.cos(0.34) * side * 2.0;
+        g.add(rockBlob(0.26 + (i % 3) * 0.06, 40 + i, 1.1, 0.6, 1.0, sx, 0.12, sz, [0, i * 1.1, 0.2], i % 2 ? rockMat : rockDarkMat));
+      }
+      var fcols = [0xf2b6c8, 0xffe08a, 0xffffff, 0xc8a8f0, 0xffc890];
+      for (var fi = 0; fi < 20; fi++) {
+        var fa = (fi * 2.39) % 6.28, fr = 1.4 + (fi * 0.77) % 4.6;
+        var fx = -12.5 + Math.cos(fa) * fr, fz = 7.0 + Math.sin(fa) * fr * 0.85;
+        var stem = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.016, 0.24, 4), mat(0x5e7a48)); stem.position.set(fx, 0.12, fz); g.add(stem);
+        var bloom = new THREE.Mesh(new THREE.SphereGeometry(0.055, 5, 4), mat(fcols[fi % fcols.length])); bloom.position.set(fx, 0.26, fz); bloom.scale.y = 0.6; g.add(bloom);
+      }
+    })();
+    // ── 습지: 늪·웅덩이·갈대·수련잎·맹그로브 ──
+    (function () {
+      var g = climateGroups.wetland;
+      climateRefs.wetlandMat = makeWaterMat(0x7a8f5c, 0x0a1408, 0.94);
+      climateRefs.wetlandPonds = [];
+      [[1.5, -18.2, 4.8, 3.4, 0.2], [-3.4, -15.4, 2.7, 2.0, -0.3], [5.8, -20.0, 2.4, 1.8, 0.5]].forEach(function (p) {
+        var m = addFlatDisc(g, p[0], p[1], p[2], p[3], 0.052, climateRefs.wetlandMat, p[4]);
+        climateRefs.wetlandPonds.push({ mesh: m, rx: p[2], rz: p[3] });
+        // 둘레 진흙 둑
+        for (var k = 0; k < 5; k++) {
+          var a = k * 1.26 + p[4];
+          g.add(rockBlob(0.3 + (k % 2) * 0.1, 70 + k, 1.4, 0.34, 1.1, p[0] + Math.cos(a) * (p[2] + 0.2), 0.06, p[1] + Math.sin(a) * (p[3] + 0.2), [0, k, 0], rockDarkMat));
+        }
+      });
+      var padM = new THREE.MeshStandardMaterial({ color: 0x5c8a4e, roughness: 0.75, side: THREE.DoubleSide });
+      for (var li = 0; li < 14; li++) {
+        var la = (li * 2.11) % 6.28, lr = 0.5 + (li * 0.37) % 2.6;
+        var pad = addFlatDisc(g, 1.5 + Math.cos(la) * lr * 1.4, -18.2 + Math.sin(la) * lr * 0.85, 0.26 + (li % 3) * 0.05, 0.2 + (li % 2) * 0.04, 0.062, padM, li);
+        pad.renderOrder = 3;
+      }
+      var reedM = [mat(0x6f8f4a), mat(0x8a9a52), mat(0x5c7a42)];
+      for (var ri = 0; ri < 54; ri++) {
+        var ra = (ri * 1.73) % 6.28, rr = 1.2 + ((ri * 0.61) % 4.2);
+        var rx = 1.5 + Math.cos(ra) * rr, rz = -18.2 + Math.sin(ra) * rr * 0.72;
+        var rh = 0.8 + (ri % 4) * 0.16;
+        var reed = new THREE.Mesh(new THREE.ConeGeometry(0.022, rh, 4), reedM[ri % 3]);
+        reed.position.set(rx, rh / 2, rz); reed.rotation.set((ri % 3 - 1) * 0.08, 0, (ri % 2 ? 1 : -1) * 0.06); g.add(reed);
+      }
+      [[-11.2, -11.8, 1.0], [-8.2, -13.6, 1.15], [-6.4, -10.2, 0.9], [4.8, -17.0, 1.05], [-1.4, -13.8, 0.95], [-13.4, -8.4, 1.0]].forEach(function (t, i) {
+        var mg = makeMangrove(i + 1); mg.scale.setScalar(t[2] * 1.25); mg.position.set(t[0], 0, t[1]); g.add(mg);
+      });
+    })();
+    // ── 사막: 모래언덕·사암 바위·선인장·오아시스·마른 풀 ──
+    (function () {
+      var g = climateGroups.desert;
+      var sandM = new THREE.MeshStandardMaterial({ color: 0xd9b877, roughness: 1.0 });
+      var sandRockM = new THREE.MeshStandardMaterial({ map: rockTex, color: 0xd9a05c, roughness: 1.0 });
+      [[15.8, 6.2, 4.6, 0.55, 3.2], [-20.2, -4.0, 4.0, 0.5, 3.0], [-6.0, 16.2, 5.0, 0.52, 3.4], [8.6, -7.6, 3.4, 0.45, 2.6], [-18.0, -12.0, 3.8, 0.45, 2.8], [15.0, -17.0, 3.4, 0.42, 2.6]].forEach(function (d, i) {
+        var m = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 8), sandM);
+        m.position.set(d[0], -0.12, d[1]); m.scale.set(d[2], d[3], d[4]); m.rotation.y = i * 0.7; m.receiveShadow = true; g.add(m);
+      });
+      [[12.2, -9.0, 1.0], [15.2, -12.6, 1.25], [13.6, -14.2, 0.9], [17.0, -8.6, 1.1], [10.2, -12.0, 0.85], [-14.6, -13.4, 1.15]].forEach(function (r, i) {
+        g.add(rockBlob(r[2], 90 + i, 1.0, 1.25 + (i % 2) * 0.4, 0.95, r[0], r[2] * 0.75, r[1], [0.1, i * 1.3, 0.08], sandRockM));
+      });
+      [[-9.4, 6.2, 1.0], [-14.6, 9.8, 1.2], [-12.0, 12.4, 0.9], [-11.2, 3.6, 1.05], [12.8, -6.2, 1.1], [16.4, -14.8, 0.95], [-3.8, 11.2, 1.0], [9.6, 9.8, 0.95]].forEach(function (c, i) {
+        var cc = makeCactus(i + 1); cc.scale.setScalar(c[2]); cc.position.set(c[0], 0, c[1]); cc.rotation.y = i * 1.1; g.add(cc);
+      });
+      // 오아시스(물가 구역)
+      var oasisG = new THREE.Group(); g.add(oasisG);
+      var greenDisc = addFlatDisc(oasisG, 1.5, -18.0, 4.4, 3.4, 0.028, new THREE.MeshStandardMaterial({ color: 0x6f8f54, roughness: 1.0 }), 0);
+      climateRefs.oasisMat = makeWaterMat(0x3f9aa0, 0x08201e, 0.92);
+      addFlatDisc(oasisG, 1.5, -18.2, 2.3, 1.8, 0.056, climateRefs.oasisMat, 0.3);
+      [[-1.2, -15.6, 1.05], [4.2, -16.0, 1.15], [3.6, -20.6, 1.0], [-0.4, -20.2, 1.1]].forEach(function (t, i) {
+        var pm = makePalm(i + 1); pm.scale.setScalar(t[2]); pm.position.set(t[0], 0, t[1]); pm.rotation.y = i * 0.9; oasisG.add(pm);
+      });
+      var dryM = [mat(0xb09a58), mat(0x9c8648), mat(0xc4ac68)];
+      for (var si = 0; si < 26; si++) {
+        var sa = (si * 2.31) % 6.28, sr = 1.0 + (si * 0.53) % 4.6;
+        var sx = -12.5 + Math.cos(sa) * sr, sz = 7.0 + Math.sin(sa) * sr * 0.85;
+        if (Math.hypot(sx - 1.5, sz + 18.0) < 4.6) continue;
+        for (var b = 0; b < 3; b++) {
+          var cone2 = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.5 + (si % 3) * 0.1, 4), dryM[(si + b) % 3]);
+          cone2.position.set(sx + (b - 1) * 0.07, 0.26, sz + (b % 2) * 0.06); cone2.rotation.z = (b - 1) * 0.35; g.add(cone2);
+        }
+      }
+    })();
+    // ── 설원: 눈더미·얼음·해빙 웅덩이·눈 소나무 ──
+    (function () {
+      var g = climateGroups.snow;
+      var snowM = new THREE.MeshStandardMaterial({ color: 0xf3f8fc, roughness: 0.95 });
+      [[-11.6, -10.2, 2.2, 0.45, 1.8], [14.2, -9.0, 1.9, 0.42, 1.6], [-3.8, -14.8, 2.4, 0.4, 1.9], [6.4, 10.2, 2.6, 0.45, 2.0], [-16.0, 6.4, 2.4, 0.42, 1.9], [16.4, -14.0, 2.0, 0.4, 1.7], [-6.6, 12.6, 2.2, 0.4, 1.8], [9.0, -12.4, 2.4, 0.42, 1.8]].forEach(function (d, i) {
+        var m = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 7), snowM);
+        m.position.set(d[0], -0.08, d[1]); m.scale.set(d[2], d[3], d[4]); m.rotation.y = i * 0.8; m.receiveShadow = true; g.add(m);
+      });
+      [[-9.8, -12.0, 1.15], [-12.4, -9.6, 1.05], [-7.4, -13.8, 1.1], [-14.0, 4.8, 1.05], [4.4, -14.8, 1.0], [-13.0, 9.8, 0.95]].forEach(function (t, i) {
+        var sp = makeSnowPine(i + 1); sp.scale.setScalar(t[2]); sp.position.set(t[0], 0, t[1]); g.add(sp);
+      });
+      // 얼어붙은 호수(긴 겨울) ↔ 해빙 웅덩이(해빙기)
+      var iceM = new THREE.MeshStandardMaterial({ color: 0xcfe8f6, roughness: 0.16, metalness: 0.18, transparent: true, opacity: 0.9, envMap: WATER_ENV || null, envMapIntensity: 1.0 });
+      var iceG = new THREE.Group(); g.add(iceG); climateRefs.snowIce = iceG;
+      [[1.5, -18.2, 4.2, 3.1], [-3.2, -15.2, 2.0, 1.5], [5.4, -19.8, 1.8, 1.4]].forEach(function (p, i) {
+        addFlatDisc(iceG, p[0], p[1], p[2], p[3], 0.05, iceM, i * 0.4);
+      });
+      var thawG = new THREE.Group(); g.add(thawG); climateRefs.snowThaw = thawG;
+      climateRefs.snowThawMat = makeWaterMat(0x6fa8c4, 0x102a38, 0.86);
+      [[1.5, -18.2, 3.0, 2.2], [-3.2, -15.2, 1.4, 1.05], [5.4, -19.8, 1.3, 1.0]].forEach(function (p, i) {
+        addFlatDisc(thawG, p[0], p[1], p[2], p[3], 0.052, climateRefs.snowThawMat, i * 0.4);
+      });
+      thawG.visible = false;
+      [[12.6, -9.4, 0.95], [15.6, -12.2, 1.15], [13.4, -14.0, 0.85], [16.8, -8.4, 1.0], [10.4, -12.6, 0.9]].forEach(function (r, i) {
+        g.add(rockBlob(r[2], 120 + i, 1.0, 0.95, 0.95, r[0], r[2] * 0.5, r[1], [0, i * 1.2, 0], rockBlobSnowMat || rockMat));
+      });
+    })();
+  }
+  buildClimateWorld();
+  function currentProfile() {
+    var cid = state.climate || 'meadow', sid = state.season || 'spring';
+    var cdef = CLIMATE_PROFILE[cid] || CLIMATE_PROFILE.meadow;
+    var base = cdef.base, ov = (cdef.seasons && cdef.seasons[sid]) || {};
+    var p = {};
+    Object.keys(base).forEach(function (k) { p[k] = base[k]; });
+    Object.keys(ov).forEach(function (k) { p[k] = ov[k]; });
+    p.climate = cid; p.season = sid;
+    return p;
+  }
+  // v11: 잎·풀·바위·껍질 텍스처를 기후 색으로 물들이는 캔버스 재염색 (원본 텍스처는 그대로 두고 결과만 캐시)
+  var _tintTexCache = {};
+  function makeTintedTex(kind, src, tintHex, mixAmt) {
+    var key = kind + '|' + tintHex + '|' + Math.round(mixAmt * 100);
+    if (_tintTexCache[key]) return _tintTexCache[key];
+    try {
+      var img = src && src.image;
+      if (!img || !img.getContext) { _tintTexCache[key] = src; return src; }
+      var w = img.width, h = img.height;
+      var cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+      var g = cv.getContext('2d'); g.drawImage(img, 0, 0);
+      var id = g.getImageData(0, 0, w, h), d = id.data;
+      var tc = parseInt(String(tintHex).replace('#', ''), 16), tr = (tc >> 16) & 255, tg = (tc >> 8) & 255, tb = tc & 255;
+      var k = clamp01(mixAmt);
+      for (var i = 0; i < d.length; i += 4) {
+        var a = d[i + 3]; if (a < 4) continue;
+        var lum = (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]) / 255;
+        var val = 0.5 + lum * 1.05;   // 원본 명암 결을 살려 tint 색 쪽으로 섞는다
+        var r = d[i] * (1 - k) + Math.min(255, tr * val) * k;
+        var gg = d[i + 1] * (1 - k) + Math.min(255, tg * val) * k;
+        var b = d[i + 2] * (1 - k) + Math.min(255, tb * val) * k;
+        d[i] = r; d[i + 1] = gg; d[i + 2] = b;
+      }
+      g.putImageData(id, 0, 0);
+      var t = new THREE.CanvasTexture(cv);
+      t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = MAX_ANISO;
+      _tintTexCache[key] = t;
+      return t;
+    } catch (e) { _tintTexCache[key] = src; return src; }
+  }
+  var BASE_LEAF_C = [new THREE.Color(0xe6ecdc), new THREE.Color(0xe6ecdc), new THREE.Color(0xd8dfd0)];
+  var BASE_LEAF_MAP = [leafConiferPBR.color, leafBroadPBR.color, leafConiferPBR.color];
+  var BASE_LEAF_KIND = ['leafC', 'leafB', 'leafC'];
+  function recolorGrass(p) {
+    var pal = p.grassPal;
+    if (!pal || !pal.length) return;
+    if (grassInst) {
+      var solid = (p.grassMix || 0) > 0.05;
+      var gBase = naturalMat('grass', 'nature');
+      var gMap = solid ? makeTintedTex('grass', NAT_TEXSETS.grass.color, p.grassTint || '#8aa860', p.grassMix) : NAT_TEXSETS.grass.color;
+      var col = new THREE.Color();
+      for (var m = 0; m < grassInst.meshes.length; m++) {
+        var im = grassInst.meshes[m];
+        grassInst.tinted = solid;
+        if (im.material.map !== gMap) { im.material.map = gMap; im.material.color.set(0xffffff); im.material.needsUpdate = true; }
+        for (var k = 0; k < grassInst.data.length; k++) { col.setHex(pal[k % pal.length]); im.setColorAt(k, col); }
+        if (im.instanceColor) im.instanceColor.needsUpdate = true;
+      }
+    }
+    if (grassProc) {
+      var col2 = new THREE.Color();
+      for (var i = 0; i < grassProc.count; i++) { col2.setHex(pal[i % pal.length]); grassProc.setColorAt(i, col2); }
+      if (grassProc.instanceColor) grassProc.instanceColor.needsUpdate = true;
+    }
+  }
+  function applyVisualProfile(snap) {
+    var p = currentProfile();
+    var cid = p.climate, sid = p.season;
+    for (var gk in climateGroups) if (Object.prototype.hasOwnProperty.call(climateGroups, gk)) climateGroups[gk].visible = (gk === cid);
+    // 바닥 — 초원(봄·여름·가을)은 PBR 흙 텍스처 그대로, 나머지/초원 겨울은 기후 캔버스 텍스처
+    var useCanvas = (cid !== 'meadow') || (sid === 'winter');
+    if (!useCanvas && PBR.ground) {
+      groundMat.map = PBR.ground.color;
+      groundMat.color.set(p.groundTint);
+    } else {
+      groundMat.map = CLIMATE_GROUND_TEX[p.ground] || CLIMATE_GROUND_TEX[cid] || groundTex;
+      groundMat.color.set(p.groundTint || '#ffffff');
+    }
+    groundMat.needsUpdate = true;
+    farGround.material.color.set(p.farGround);
+    dirtMat.color.set(p.dirt || '#c4b59d');
+    // ── 바위·껍질·잎 (절차 + GLB 공용) — 텍스처 재염색 ──
+    var rMap = (p.rockMix || 0) > 0.02 ? makeTintedTex('rock', rockTex, p.rockTint || '#a8aaa2', p.rockMix) : rockTex;
+    rockMat.map = rMap; rockMat.color.set(p.rockMix > 0.02 ? '#ffffff' : (p.rockMul || '#ffffff')); rockMat.needsUpdate = true;
+    rockDarkMat.map = rMap; rockDarkMat.color.set(p.rockMix > 0.02 ? '#9a9a9a' : '#908c88'); rockDarkMat.needsUpdate = true;
+    var bMap = (p.barkMix || 0) > 0.02 ? makeTintedTex('bark', barkTex, p.barkTint || '#8a7a68', p.barkMix) : barkTex;
+    barkMat.map = bMap; barkMat.color.set(p.barkMix > 0.02 ? '#ffffff' : '#ffffff'); barkMat.needsUpdate = true;
+    barkDarkMat.map = bMap; barkDarkMat.color.set(p.barkMix > 0.02 ? '#b4b4b4' : '#a29080'); barkDarkMat.needsUpdate = true;
+    for (var li = 0; li < leafMats.length; li++) {
+      var lkind = BASE_LEAF_KIND[li], lt = li === 0 || li === 2 ? (p.leaf0Tint || p.leafTint) : p.leafTint;
+      var lmix = li === 0 || li === 2 ? (p.leaf0Mix !== undefined ? p.leaf0Mix : p.leafMix) : p.leafMix;
+      var lmap = (lmix || 0) > 0.02 ? makeTintedTex(lkind, BASE_LEAF_MAP[li], lt || '#6f9a55', lmix) : BASE_LEAF_MAP[li];
+      leafMats[li].map = lmap; leafMats[li].color.set((lmix || 0) > 0.02 ? '#ffffff' : BASE_LEAF_C[li]); leafMats[li].needsUpdate = true;
+    }
+    // GLB 자연물 재질 캐시 — 종류별로 같은 재염색 텍스처를 공유한다
+    Object.keys(_matCache).forEach(function (key) {
+      var m = _matCache[key], ud = m.userData || {}, k = ud.kind, bc = ud.baseColor;
+      if (bc === undefined) return;
+      if (!ud.baseMap) ud.baseMap = m.map;
+      var tint = null, mix = 0, tintKind = k;
+      if (k === 'leafB' || k === 'leafC') { tint = p.leafTint; mix = p.leafMix; }
+      else if (k === 'grass' || k === 'moss') { tint = p.grassTint; mix = p.grassMix; }
+      else if (k === 'straw') { tint = p.grassTint; mix = Math.min(1, (p.grassMix || 0) + 0.15); }
+      else if (k === 'rock') { tint = p.rockTint; mix = p.rockMix; }
+      else if (k === 'bark') { tint = p.barkTint; mix = p.barkMix; }
+      if (mix && mix > 0.02 && ud.baseMap) {
+        m.map = makeTintedTex(tintKind, ud.baseMap, tint || '#888888', mix);
+        m.color.set(0xffffff);
+      } else {
+        if (ud.baseMap) m.map = ud.baseMap;
+        m.color.set(bc);
+      }
+      m.needsUpdate = true;
+    });
+    recolorGrass(p);
+    if (springWaterMat) { springWaterMat.color.set(p.water || '#c2d4d8'); springWaterMat.emissive.set(p.waterEm || '#08161f'); }
+    if (climateRefs.meadowStreamMat) climateRefs.meadowStreamMat.color.set(p.stream || p.water || '#9fc4d4');
+    if (climateRefs.wetlandPonds) {
+      var sc = p.waterScale || 1;
+      climateRefs.wetlandPonds.forEach(function (pd) {
+        pd.mesh.scale.set(pd.rx * sc, pd.rz * sc, 1);
+        pd.mesh.material.opacity = p.waterOp === undefined ? 0.94 : p.waterOp;
+      });
+    }
+    if (p.water) { if (climateRefs.oasisMat) climateRefs.oasisMat.color.set(p.water); if (climateRefs.snowThawMat) climateRefs.snowThawMat.color.set(p.water); }
+    if (climateRefs.snowIce) climateRefs.snowIce.visible = (cid === 'snow' && sid === 'winter');
+    if (climateRefs.snowThaw) climateRefs.snowThaw.visible = (cid === 'snow' && sid !== 'winter');
+    if (farForestProc) farForestProc.material.color.set(p.farCone || '#2c423c');
+    for (var hi = 0; hi < hillMeshes.length; hi++) hillMeshes[hi].material.color.set(p.hill || '#4a6258');
+    if (snap) applyLook(0, state.opened ? (0.56 + 0.44 * Math.min(1, fireVis * 1.7)) : 0.80);
+  }
+  function applyClimateVisuals(snap) {
+    applyVisualProfile(snap !== false);
+    try { rebuildCrittersForClimate(); } catch (e) {}
+    try { setNodesForClimate(state.climate || 'meadow'); } catch (e2) {}
+  }
+  function switchClimate(id) {
+    if (!D.climates.list[id]) return false;
+    if (id === state.climate) { closeModal('#modal-region'); return true; }
+    var wasCleared = C.regionCleared(state, state.climate);
+    var r = C.setClimate(state, id);
+    if (!r.ok) return false;
+    closeModal('#modal-region');
+    applyClimateVisuals(true);
+    saveState(); renderHud();
+    var cl = D.climates.list[id];
+    toast('🌍 ' + r.name + '으로 왔다 — ' + cl.line + (wasCleared ? '' : ' (미리보기)'), 2800);
+    return true;
+  }
+
+  // ── 노드(채집 대상) — v11: 6개 구역에 흩어 배치(초원·습지·사막·설원마다 다른 채집물) ──
+  var NODE_TYPE_DEF = {
+    tree:      { scale: 1.0,  top: 3.3,  hitR: 1.05, hitY: 1.5 },
+    rock:      { scale: 0.95, top: 0.95, hitR: 0.82, hitY: 0.33 },
+    farrock:   { scale: 1.15, top: 0.95, hitR: 0.9,  hitY: 0.4 },
+    fiber:     { scale: 1.0,  top: 0.85, hitR: 0.7,  hitY: 0.3 },
+    spring:    { scale: 1.0,  top: 0.30, hitR: 0.8,  hitY: 0.12 },
+    berrybush: { scale: 1.0,  top: 0.75, hitR: 0.75, hitY: 0.3 }
+  };
+  function nd(id, type, x, z, extra) {
+    var d0 = NODE_TYPE_DEF[type], o = { id: id, type: type, x: x, z: z, scale: d0.scale, top: d0.top, hitR: d0.hitR, hitY: d0.hitY };
+    if (extra) Object.keys(extra).forEach(function (k) { o[k] = extra[k]; });
+    return o;
+  }
+  // 거점 옆에는 rock-1(테스트·초반용) · spring-1 · berry-1 만 — 나머지는 숲·바위 지대·풀밭·물가로 흩어 탐험하며 찾는다
+  var CLIMATE_NODE_DEFS = {
+    meadow: [
+      nd('tree-1', 'tree', -10.5, -13.0), nd('tree-2', 'tree', -12.6, -9.2), nd('tree-3', 'tree', -6.8, -14.4), nd('tree-4', 'tree', -14.8, 4.6),
+      nd('rock-1', 'rock', 2.35, 0.95, { scale: 1.0, top: 0.95, hitR: 0.85, hitY: 0.35 }),
+      nd('rock-2', 'rock', 14.6, -10.4), nd('rock-3', 'rock', 11.2, -13.0), nd('rock-4', 'rock', 15.8, -7.4),
+      nd('farrock-1', 'farrock', 17.6, -12.8), nd('farrock-2', 'farrock', 12.4, -16.2),
+      nd('fiber-1', 'fiber', -11.4, 6.4), nd('fiber-2', 'fiber', -14.8, 8.8), nd('fiber-3', 'fiber', -9.0, 10.6), nd('fiber-4', 'fiber', 2.2, -14.4),
+      nd('spring-1', 'spring', -1.2, -1.45, { top: 0.30, hitR: 0.8, hitY: 0.12 }),
+      nd('spring-2', 'spring', 0.6, -18.4), nd('spring-3', 'spring', 4.4, -19.4),
+      nd('berry-1', 'berrybush', -0.2, -3.45, { top: 0.75, hitR: 0.75, hitY: 0.3 }),
+      nd('berry-2', 'berrybush', -13.2, 9.6), nd('berry-3', 'berrybush', -8.2, -9.6), nd('berry-4', 'berrybush', 5.4, -16.2)
+    ],
+    wetland: [
+      nd('tree-1', 'tree', -9.8, -12.4), nd('tree-2', 'tree', -12.6, -9.2), nd('tree-3', 'tree', -6.6, -13.8), nd('tree-4', 'tree', 5.2, -17.6), nd('tree-5', 'tree', -14.4, 4.8),
+      nd('rock-1', 'rock', 2.35, 0.95, { scale: 1.0, top: 0.95, hitR: 0.85, hitY: 0.35 }),
+      nd('rock-2', 'rock', 14.4, -10.6), nd('rock-3', 'rock', 11.6, -13.2), nd('farrock-1', 'farrock', 16.8, -12.0),
+      nd('fiber-1', 'fiber', -11.0, 6.6), nd('fiber-2', 'fiber', -14.6, 8.6), nd('fiber-3', 'fiber', 3.2, -15.6), nd('fiber-4', 'fiber', -1.6, -16.2),
+      nd('spring-1', 'spring', -1.2, -1.45, { top: 0.30, hitR: 0.8, hitY: 0.12 }),
+      nd('spring-2', 'spring', 1.6, -18.2), nd('spring-3', 'spring', 5.2, -19.6), nd('spring-4', 'spring', -3.0, -15.6),
+      nd('berry-1', 'berrybush', -0.2, -3.45, { top: 0.75, hitR: 0.75, hitY: 0.3 }),
+      nd('berry-2', 'berrybush', -12.4, 9.2), nd('berry-3', 'berrybush', 2.6, -14.0)
+    ],
+    desert: [
+      nd('tree-1', 'tree', 0.4, -16.6), nd('tree-2', 'tree', 3.6, -17.4),
+      nd('rock-1', 'rock', 2.35, 0.95, { scale: 1.0, top: 0.95, hitR: 0.85, hitY: 0.35 }),
+      nd('rock-2', 'rock', 14.6, -10.4), nd('rock-3', 'rock', 11.0, -13.2), nd('rock-4', 'rock', 16.0, -7.4), nd('rock-5', 'rock', 13.4, -15.8),
+      nd('farrock-1', 'farrock', 17.8, -12.6), nd('farrock-2', 'farrock', 10.2, -15.4),
+      nd('fiber-1', 'fiber', -11.4, 6.4), nd('fiber-2', 'fiber', -14.8, 8.8), nd('fiber-3', 'fiber', -9.0, 10.6), nd('fiber-4', 'fiber', 6.6, 10.6),
+      nd('spring-1', 'spring', -1.2, -1.45, { top: 0.30, hitR: 0.8, hitY: 0.12 }),
+      nd('spring-2', 'spring', 1.8, -18.6), nd('spring-3', 'spring', 4.6, -19.4),
+      nd('berry-1', 'berrybush', -0.2, -3.45, { top: 0.75, hitR: 0.75, hitY: 0.3 }), nd('berry-2', 'berrybush', 2.8, -16.6)
+    ],
+    snow: [
+      nd('tree-1', 'tree', -10.5, -13.0), nd('tree-2', 'tree', -12.6, -9.2), nd('tree-3', 'tree', -6.8, -14.4), nd('tree-4', 'tree', -14.6, 4.6), nd('tree-5', 'tree', 4.2, -15.4),
+      nd('rock-1', 'rock', 2.35, 0.95, { scale: 1.0, top: 0.95, hitR: 0.85, hitY: 0.35 }),
+      nd('rock-2', 'rock', 14.6, -10.4), nd('rock-3', 'rock', 11.2, -13.0), nd('rock-4', 'rock', 15.8, -7.6), nd('farrock-1', 'farrock', 17.6, -12.8),
+      nd('fiber-1', 'fiber', -11.4, 6.4), nd('fiber-2', 'fiber', -14.8, 8.8), nd('fiber-3', 'fiber', 1.4, -14.8),
+      nd('spring-1', 'spring', -1.2, -1.45, { top: 0.30, hitR: 0.8, hitY: 0.12 }),
+      nd('spring-2', 'spring', 1.8, -18.4), nd('spring-3', 'spring', 4.8, -19.4),
+      nd('berry-1', 'berrybush', 5.4, -16.2, { top: 0.75, hitR: 0.75, hitY: 0.3 })
+    ]
+  };
+  var NODE_DEFS = CLIMATE_NODE_DEFS.meadow;   // 호환용 — 실제 노드는 setNodesForClimate 가 만든다
   var nodes = [];
   var hitMeshes = [];
   var tagsEl = $('#tags');
   var floatsEl = $('#floats');
 
-  NODE_DEFS.forEach(function (nd, i) {
-    var def = D.nodes[nd.type];
+  function makeNodeGroup(nd, i) {
     var grp;
     if (nd.type === 'tree') grp = makeTree(i);
     else if (nd.type === 'fiber') grp = makeFiber(i);
@@ -3283,8 +4070,33 @@
     grp.position.set(nd.x, 0, nd.z);
     grp.rotation.y = (i * 1.7) % 6.28;
     grp.scale.setScalar(nd.scale);
+    return grp;
+  }
+  function clearNodes() {
+    for (var i = 0; i < nodes.length; i++) {
+      var n = nodes[i];
+      if (n.group && n.group.parent) n.group.parent.remove(n.group);
+      if (n.hit && n.hit.parent) n.hit.parent.remove(n.hit);
+      if (n.tag && n.tag.parentNode) n.tag.parentNode.removeChild(n.tag);
+    }
+    hitMeshes = hitMeshes.filter(function (h) { return !(h.userData && h.userData.kind === 'node'); });
+    for (var di = 0; di < nodeDecals.length; di++) { var dm = nodeDecals[di] && nodeDecals[di].mesh; if (dm && dm.parent) dm.parent.remove(dm); }
+    nodeDecals = [];
+    nodes = [];
+  }
+  function addNodeDecals() {
+    for (var di = 0; di < nodeDecals.length; di++) { var dm = nodeDecals[di] && nodeDecals[di].mesh; if (dm && dm.parent) dm.parent.remove(dm); }
+    nodeDecals = [];
+    for (var i = 0; i < nodes.length; i++) {
+      var n = nodes[i];
+      var r = (n.type === 'tree' ? 1.1 : n.type === 'spring' ? 0.95 : n.type === 'berrybush' ? 0.62 : n.type === 'fiber' ? 0.46 : 0.85) * n.scale;
+      nodeDecals.push({ mesh: makeDecal(n.pos.x, n.pos.z, r, 0.5), r: r, node: n });
+    }
+  }
+  function createNode(nd, i) {
+    var def = D.nodes[nd.type];
+    var grp = makeNodeGroup(nd, i);
     scene.add(grp);
-
     // 누르기 쉽게 넉넉한 투명 판정 구
     var hit = new THREE.Mesh(
       new THREE.SphereGeometry(nd.hitR, 8, 6),
@@ -3292,26 +4104,36 @@
     );
     hit.position.set(nd.x, nd.hitY, nd.z);
     scene.add(hit);
-
     var tag = document.createElement('button');
     tag.type = 'button';
-    tag.className = 'node-tag';
+    tag.className = 'node-tag far';   // v11: 가까이 다가가야 보인다
     tag.setAttribute('aria-label', def.name + ' 채집');
     tag.innerHTML = '<span class="bubble">' + def.icon + '</span>';
     tagsEl.appendChild(tag);
-
+    var zn = zoneOf(nd.x, nd.z);
     var node = {
-      id: nd.id, type: nd.type, def: def, group: grp, hit: hit, tag: tag,
+      id: nd.id, type: nd.type, def: def, group: grp, hit: hit, tag: tag, zone: zn.id, zoneName: zn.name,
       scale: nd.scale, top: nd.top, pos: new THREE.Vector3(nd.x, 0, nd.z),
       anchor: new THREE.Vector3(nd.x, nd.scale * nd.top + 0.18, nd.z),
-      present: true, vis: 1, respawnAt: 0, enabled: true, tagOff: null
+      present: true, vis: 1, respawnAt: 0, enabled: true, tagOff: null, far: true, near: false, model: null
     };
     hit.userData = { kind: 'node', node: node };
     hitMeshes.push(hit);
     nodes.push(node);
     tag.addEventListener('click', function () { startGather(node); });
-  });
+  }
+  function setNodesForClimate(cid) {
+    clearNodes();
+    var defs = CLIMATE_NODE_DEFS[cid] || CLIMATE_NODE_DEFS.meadow;
+    defs.forEach(function (d, i) { createNode(d, i); });
+    if (assetsState.ready && Object.keys(MODELS).length) { try { upgradeNodes(); } catch (e) {} }
+    addNodeDecals();
+    buildColliders();
+    var open = !!(state.opened && !(opening && opening.active));
+    nodes.forEach(function (n) { n.enabled = open; n.vis = open ? 1 : 0; });
+  }
   var hitByNode = function (node) { return node.hit; };
+  setNodesForClimate(state.climate || 'meadow');
 
   // 모닥불 판정 구
   var fireHit = new THREE.Mesh(new THREE.SphereGeometry(1.05, 8, 6), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }));
@@ -3566,6 +4388,29 @@
     giant: { dur: 0.50, speed: 5.2, invuln: 0.22, cd: 1.9,  charges: 1, hitMul: 0.3 },
     human: { dur: 0.34, speed: 6.9, invuln: 0.30, cd: 1.25, charges: 2, hitMul: 1.0 }
   };
+  // v11: 초반 2슬롯(강타·돌진) 종족 개성 — 버튼은 여전히 두 개. 구르기 특성은 평생 유지,
+  //      철기 시대에 직업으로 전직하면 두 슬롯은 직업에 맞게 교체 또는 상위 업그레이드된다(GDD-v1.md).
+  var TRIBE_SKILL_LINE = {
+    giant: '💥 내려찍기(땅 울림) · 🏃 어깨 돌진(밀어내기·휘청)',
+    dwarf: '💥 도약 강타 · 🏃 낮은 기습 돌진 · 급소 노리기(치명타)',
+    human: '💥 정석 강타 · 🏃 정석 돌진 · 구르기 연계'
+  };
+  var TRIBE_SKILLS = {
+    giant: {
+      heavy: { id: 'slam', name: '내려찍기', windup: 0.32, dur: 0.56, add: 2, kb: 1.55, arcR: 2.16, arcDot: 0.12, quake: true },
+      dash:  { id: 'shoulder', name: '어깨 돌진', add: 1, kb: 1.35, dur: 0.26, speed: 11.6, hitR: 1.16, staggerOnHit: 0.72, quake: true }
+    },
+    dwarf: {
+      heavy: { id: 'leap', name: '도약 강타', windup: 0.24, dur: 0.46, add: 2, kb: 1.05, arcR: 1.86, arcDot: 0.22, critMul: 1.6 },
+      dash:  { id: 'lowdash', name: '낮은 기습 돌진', add: 1, kb: 0.75, dur: 0.24, speed: 13.6, hitR: 1.10, critMul: 1.6 }
+    },
+    human: {
+      heavy: { id: 'steady', name: '정석 강타', windup: 0.32, dur: 0.56, add: 2, kb: 1.4, arcR: 2.0, arcDot: 0.2 },
+      dash:  { id: 'steady', name: '정석 돌진', add: 1, kb: 0.9, dur: 0.26, speed: 12.0, hitR: 1.12 }
+    }
+  };
+  var CRIT_WINDOW = 1.5, CRIT_MUL = 1.6;
+  function tribeSkills() { return TRIBE_SKILLS[state.tribe] || TRIBE_SKILLS.human; }
   var RT_MOVES = {
     basic: { cd: 0.46, add: 0, kb: 0.32, arcR: 1.62, arcDot: 0.34, stam: 0 },
     heavy: { cd: 5.5, add: 2, kb: 1.45, arcR: 1.95, arcDot: 0.22, stam: 1, windup: 0.32, dur: 0.56 },
@@ -3590,7 +4435,9 @@
              shake: 0, hurt: 0, clock: 0, _toastTimer: 0,
              // v9
              hitstop: 0, rollBuf: 0, bufX: 0, bufZ: 1, chainT: 0, chainArmed: false, rollGhostT: 0, sparkT: 0,
-             lastDrag: -99, autoHold: 0, slashT: 0, slashDur: 0.2, slashKind: 'basic', shock: 0, slashCount: 0, rollCount: 0 };
+             lastDrag: -99, autoHold: 0, slashT: 0, slashDur: 0.2, slashKind: 'basic', shock: 0, slashCount: 0, rollCount: 0,
+             // v11: 소인 급소(치명타) 창 · 마지막 타격 기록 · 돌진 속도
+             critT: 0, critHitT: 0, lastHit: null, dashSpeed: 0 };
 
   function foeDef() { return FOE_DEF[foe.kind] || FOE_DEF.rabbit; }
   // 받침 유무에 맞춰 '을/를' 조사 — '도약 박치기를', '들이받기를'처럼 자연스럽게
@@ -3618,6 +4465,7 @@
   var dustFx = makeBurstPool(28, 0.30, 0xd9c4a0, 0.78, false);
   var hitFx = makeBurstPool(24, 0.24, 0xffd27a, 0.95, true);
   var sparkFx = makeBurstPool(24, 0.22, 0xff7a3a, 0.95, true);
+  var critFx = makeBurstPool(26, 0.26, 0xffe45a, 1.0, true);   // v11: 소인 급소 — 황금 스파크
   function burstFx(pool, x, y, z, n, power, up) {
     for (var k = 0; k < n; k++) {
       var i = pool.cursor; pool.cursor = (pool.cursor + 1) % pool.count;
@@ -3738,6 +4586,7 @@
       else if (name === 'warn') { sfxTone('square', 660, 660, 0.07, 0.06); sfxTone('square', 494, 494, 0.09, 0.06, 0.09); }
       else if (name === 'ready') { sfxTone('sine', 1250, 1500, 0.06, 0.07); }
       else if (name === 'flee') { sfxNoise(0.25, 0.16, 300, 1500, 0.9); }
+      else if (name === 'crit') { sfxTone('triangle', 1500, 2300, 0.07, 0.2); sfxTone('sine', 2700, 1900, 0.14, 0.12, 0.02); sfxNoise(0.06, 0.22, 3400, 1400, 2.2); }
       else if (name === 'win') { sfxTone('triangle', 523, 523, 0.14, 0.14); sfxTone('triangle', 659, 659, 0.14, 0.14, 0.11); sfxTone('triangle', 784, 784, 0.26, 0.16, 0.22); }
     } catch (e) {}
   }
@@ -3785,12 +4634,33 @@
   }
   function applyEvadeUI() {
     var ev = tribeEvade(), tn = evadeTune();
+    var sk = tribeSkills();
     var tr = document.getElementById('rt-trait');
     if (tr) tr.textContent = '🌀 ' + ev.name;
+    var s1 = document.getElementById('rt-skill1'), s2 = document.getElementById('rt-skill2');
+    if (s1) s1.setAttribute('aria-label', '강타 — ' + sk.heavy.name + ' (' + TRIBE_SKILL_LINE[state.tribe || 'human'] + ')');
+    if (s2) s2.setAttribute('aria-label', '돌진 — ' + sk.dash.name);
     var rb = document.getElementById('rt-roll');
     if (rb) rb.setAttribute('aria-label', '구르기 — ' + ev.name + ': ' + ev.line);
     var dots = document.getElementById('rt-roll-dots');
     if (dots) dots.hidden = tn.charges < 2;
+  }
+
+  // v11: 소인 급소(치명타) — 회피 직후(1.5초) 또는 적이 휘청·빈틈일 때 다음 타격이 급소를 찌른다 (숫자 없음)
+  function dwarfCritReady() {
+    if ((state.tribe || 'human') !== 'dwarf') return false;
+    if (!battle.active || rt.phase !== 'fight') return false;
+    if (rt.critT > 0) return true;
+    return foe.state === 'stagger' || foe.state === 'recover';
+  }
+  var critBadgeTimer = 0;
+  function showCritBadge(mode) {
+    var el = document.getElementById('rt-crit'); if (!el) return;
+    if (mode === 'hide') { el.className = 'rt-crit'; clearTimeout(critBadgeTimer); return; }
+    el.textContent = mode === 'hit' ? '💥 급소!' : '⚡ 급소!';
+    el.className = 'rt-crit ' + mode;
+    clearTimeout(critBadgeTimer);
+    if (mode === 'hit') critBadgeTimer = setTimeout(function () { showCritBadge(dwarfCritReady() ? 'ready' : 'hide'); }, 900);
   }
 
   // ── v8: 적 표시·스폰 (v9: 새 들짐승 모델의 재질·엄니·멧돼지 귀·갈기 겉봠이 대응) ──
@@ -3922,9 +4792,11 @@
     if (state.stamina < RT_MOVES.heavy.stam) { rtToast('기운이 모자라다 — 방어로 숨을 고르자', 'hit', 1100); return false; }
     spendStamina(RT_MOVES.heavy.stam);
     faceFoe();
+    var skh = tribeSkills().heavy;
     rt.cdS1 = RT_MOVES.heavy.cd;
-    rt.lock = RT_MOVES.heavy.windup;
-    rt.action = { type: 'heavy', t: 0, dur: RT_MOVES.heavy.dur, hitAt: RT_MOVES.heavy.windup, hit: false };
+    rt.lock = skh.windup;
+    rt.action = { type: 'heavy', t: 0, dur: skh.dur, hitAt: skh.windup, hit: false, skill: skh };
+    if ((state.tribe || 'human') === 'dwarf') burstFx(dustFx, player.x, 0.08, player.z, 5, 1.1, 0.45);
     sfxPlay('swing_heavy');
     renderHud(); updateRtPads();
     return true;
@@ -3937,11 +4809,13 @@
     var dx = foe.x - player.x, dz = foe.z - player.z, d = Math.sqrt(dx * dx + dz * dz);
     if (d > 0.01 && d < 7.5) { rt.dashX = dx / d; rt.dashZ = dz / d; player.yaw = Math.atan2(dx, dz); }
     else { rt.dashX = Math.sin(player.yaw); rt.dashZ = Math.cos(player.yaw); }
+    var skd = tribeSkills().dash;
     rt.cdS2 = RT_MOVES.dash.cd;
-    rt.dashT = RT_MOVES.dash.dur; rt.dashHit = false;
-    rt.lock = RT_MOVES.dash.dur;
-    rt.action = { type: 'dash', t: 0, dur: RT_MOVES.dash.dur };
-    burstFx(dustFx, player.x, 0.12, player.z, 6, 1.4, 0.4);
+    rt.dashSpeed = skd.speed;
+    rt.dashT = skd.dur; rt.dashHit = false;
+    rt.lock = skd.dur;
+    rt.action = { type: 'dash', t: 0, dur: skd.dur };
+    burstFx(dustFx, player.x, 0.12, player.z, skd.id === 'shoulder' ? 11 : 6, skd.id === 'shoulder' ? 2.0 : 1.4, 0.4);
     sfxPlay('dash');
     renderHud(); updateRtPads();
     return true;
@@ -4052,6 +4926,9 @@
         return;
       }
     }
+    // v11: 소인 급소(치명타) — 회피 직후·휘청/빈틈 반격이면 피해가 커지고 황금 스파크·멈춤·날카로운 소리·급소! 배지
+    var crit = false, baseDmg = dmg;
+    if (dwarfCritReady()) { crit = true; dmg = Math.max(1, Math.round(dmg * CRIT_MUL)); rt.critT = 0; }
     b.enemy.hp = Math.max(0, b.enemy.hp - dmg);
     foe.hitFlash = 1;
     var nx = foe.x - player.x, nz = foe.z - player.z, nd = Math.sqrt(nx * nx + nz * nz) || 1;
@@ -4061,16 +4938,28 @@
     // v9: 짧은 히트스톱 + 효과음 — 맞은 순간 아주 잠깐 얼어붙어 타격이 박힌다
     rt.hitstop = Math.max(rt.hitstop, b.enemy.hp <= 0 ? HITSTOP.kill : (opts.heavy ? HITSTOP.heavy : (opts.dash ? HITSTOP.dash : HITSTOP.basic)));
     sfxPlay(b.enemy.hp <= 0 ? 'kill' : (opts.heavy ? 'hit_heavy' : (opts.dash ? 'hit_dash' : 'hit')));
+    rt.lastHit = { crit: crit, dmg: dmg, base: baseDmg, kind: opts.heavy ? 'heavy' : (opts.dash ? 'dash' : 'basic'), t: performance.now() };
     if (opts.heavy) {
       burstFx(sparkFx, foe.x, hy, foe.z, 12, 2.4, 1.2);
       rt.shake = Math.max(rt.shake, 0.62);
       floatingText(new THREE.Vector3(foe.x, hy + 0.55, foe.z), '강타!');
+      if (opts.skill && opts.skill.quake) { rt.shock = 0.42; burstFx(dustFx, foe.x, 0.1, foe.z, 14, 2.2, 0.5); }
     } else if (opts.dash) {
       burstFx(sparkFx, foe.x, hy, foe.z, 5, 1.6, 0.8);
       rt.shake = Math.max(rt.shake, 0.36);
       floatingText(new THREE.Vector3(foe.x, hy + 0.5, foe.z), '돌진!');
+      if (opts.skill && opts.skill.quake) { rt.shock = 0.34; burstFx(dustFx, foe.x, 0.1, foe.z, 12, 2.0, 0.5); }
     } else if (Math.random() < 0.5) {
       floatingText(new THREE.Vector3(foe.x, hy + 0.45, foe.z), '퍽!');
+    }
+    if (crit) {
+      rt.critHitT = 0.9;
+      burstFx(critFx, foe.x, hy + 0.05, foe.z, 16, 2.6, 1.3);
+      rt.hitstop = Math.max(rt.hitstop, 0.11);
+      rt.shake = Math.max(rt.shake, 0.42);
+      sfxPlay('crit');
+      floatingText(new THREE.Vector3(foe.x, hy + 0.68, foe.z), '급소!');
+      showCritBadge('hit');
     }
     // 돌도끼는 휘두를 때마다 닳고, 부러지면 그 순간부터 맨손 수준(core 규칙)
     if (opts.axe !== false && C.axeUsable(state)) {
@@ -4094,12 +4983,18 @@
   function doHeavyHit() {
     if (!battle.active || rt.phase !== 'fight') return;
     if (foe.state === 'dead' || foe.state === 'flee') return;
+    var skh = tribeSkills().heavy;
     var fx = Math.sin(player.yaw), fz = Math.cos(player.yaw);
     // 강타는 정면 부채꼴 + 짧은 전방 충격 — 약간 벗어나 있어도 맞는다
     var dx = foe.x - player.x, dz = foe.z - player.z, d = Math.sqrt(dx * dx + dz * dz);
-    var ok = d <= RT_MOVES.heavy.arcR && (d < 0.05 || (dx * fx + dz * fz) / d >= RT_MOVES.heavy.arcDot);
-    if (!ok) { rtToast('강타가 허공을 갈랐다', '', 900); burstFx(dustFx, player.x + fx * 1.1, 0.08, player.z + fz * 1.1, 7, 1.6, 0.5); return; }
-    hitFoe(playerAtk() + RT_MOVES.heavy.add, RT_MOVES.heavy.kb, { heavy: true, axe: true, stagger: foeDef().stagger * 0.9, unerring: true });
+    var ok = d <= skh.arcR && (d < 0.05 || (dx * fx + dz * fz) / d >= skh.arcDot);
+    if (!ok) {
+      rtToast(skh.quake ? '내려찍은 땅이 울린다 — 허공을 갈랐다' : '강타가 허공을 갈랐다', '', 900);
+      burstFx(dustFx, player.x + fx * 1.1, 0.08, player.z + fz * 1.1, skh.quake ? 14 : 7, skh.quake ? 2.4 : 1.6, 0.5);
+      if (skh.quake) { rt.shock = 0.42; rt.shake = Math.max(rt.shake, 0.5); }
+      return;
+    }
+    hitFoe(playerAtk() + skh.add, skh.kb, { heavy: true, axe: true, stagger: foeDef().stagger * 0.9, unerring: true, skill: skh });
   }
   function hurtPlayer(out, blocked) {
     if (!battle.active || !battle.b) return;
@@ -4134,6 +5029,8 @@
       rtToast('🌀 휙 — 구르기로 피했다!', 'good', 1100);
       sfxPlay('dodge');
       burstFx(dustFx, player.x, 0.12, player.z, 6, 1.2, 0.5);
+      // v11: 소인 — 회피 직후 급소를 노린다(치명타 창)
+      if ((state.tribe || 'human') === 'dwarf') { rt.critT = CRIT_WINDOW; showCritBadge('ready'); }
       return;
     }
     // 2) 거인 '단단하게 구르기' — 구르는 중 받는 피해가 크게 준다
@@ -4481,14 +5378,30 @@
       }
       if (rt.action === a && a.t >= a.dur && rt.dashT <= 0 && rt.rollT <= 0) rt.action = null;
     }
-    // 돌진 중 적과 부딪히면 타격
+    // 돌진 중 적과 부딪히면 타격 — v11: 종족마다 돌진 결이 다르다(거인 어깨 돌진=밀어내기·휘청 / 소인 낮은 기습 / 평인 정석)
     if (rt.dashT > 0 && !rt.dashHit && rt.phase === 'fight') {
+      var skdNow = tribeSkills().dash;
       var dx = foe.x - player.x, dz = foe.z - player.z;
-      if (Math.sqrt(dx * dx + dz * dz) <= RT_MOVES.dash.hitR) {
+      if (Math.sqrt(dx * dx + dz * dz) <= skdNow.hitR) {
         rt.dashHit = true;
         spawnSlash('dash');
-        hitFoe(playerAtk() + RT_MOVES.dash.add, RT_MOVES.dash.kb, { dash: true, axe: true, stagger: (foe.state === 'windup' || foe.state === 'chase') ? 0.6 : 0, unerring: true });
+        var stg = 0;
+        if (skdNow.staggerOnHit) stg = (foe.state === 'dead' || foe.state === 'stagger') ? 0 : skdNow.staggerOnHit;
+        else stg = (foe.state === 'windup' || foe.state === 'chase') ? 0.6 : 0;
+        hitFoe(playerAtk() + skdNow.add, skdNow.kb, { dash: true, axe: true, stagger: stg, unerring: true, skill: skdNow });
         rt.dashT = Math.min(rt.dashT, 0.06);
+      }
+    }
+    // v11: 소인 급소 창·배지 갱신
+    if (rt.critT > 0) rt.critT = Math.max(0, rt.critT - dt);
+    if ((state.tribe || 'human') === 'dwarf' && rt.phase === 'fight') {
+      var ce = document.getElementById('rt-crit');
+      if (ce) {
+        if (rt.critHitT > 0) { rt.critHitT = Math.max(0, rt.critHitT - dt); }
+        else {
+          var wantCls = 'rt-crit' + (dwarfCritReady() ? ' ready' : '');
+          if (ce.className !== wantCls) ce.className = wantCls;
+        }
       }
     }
     if (rt.phase === 'fight') updateFoeAI(dt, now);
@@ -4587,6 +5500,8 @@
     rt.hitstop = 0; rt.rollBuf = 0; rt.chainT = 0; rt.chainArmed = false; rt.rollGhostT = 0;
     rt.slashT = 0; rt.shock = 0; rt.autoHold = 0; rt.lastDrag = -99;
     rt.slashKind = 'basic'; rt.slashDur = 0.2; rt.slashCount = 0; rt.rollCount = 0;
+    rt.critT = 0; rt.critHitT = 0; rt.lastHit = null; rt.dashSpeed = 0;
+    showCritBadge('hide');
     slashGroup.visible = false; foeLine.visible = false;
     spawnFoe(battle.b.kind);
     showFoe(true, battle.b.kind);
@@ -4631,6 +5546,18 @@
       loot.innerHTML = '';
       sub.textContent = '게임 오버는 아니다. 물·열매·육포를 먹거나 샘물·열매를 채집해 일어나자. (채집 2배 느림 · 들토끼를 만나면 죽은 척)';
     }
+    // v11: 지역 토벌 목표를 넘기면 「다음 지역 열기」 버튼 활성화 + 안내 배너
+    var rbtn = document.getElementById('rt-btn-region');
+    if (rbtn) {
+      if (fin.outcome === 'won' && fin.region && fin.region.cleared) {
+        var nxR = C.nextRegion(state);
+        rbtn.hidden = false;
+        rbtn.textContent = nxR ? ('🌍 다음 지역 열기 — ' + D.climates.list[nxR].name) : '🌍 지역 둘러보기';
+      } else rbtn.hidden = true;
+    }
+    if (fin.outcome === 'won' && fin.region && fin.region.justCleared) {
+      showTitleBanner('🌍 ' + fin.region.name + ' 토벌 완료!', '다음 지역이 열렸습니다 — 이어서 이동할 수 있다');
+    }
     rtToast('');
   }
 
@@ -4640,6 +5567,7 @@
     rt.phase = 'none'; rt.over = null; rt.action = null; rt.lock = 0; rt.dashT = 0; rt.rollT = 0; rt.guard = false; rt.invuln = 0; rt.overShown = false;
     rt.cdS1 = rt.cdS2 = rt.cdRoll = rt.cdFlee = 0; rt.shake = 0; rt.hurt = 0;
     rt.hitstop = 0; rt.rollBuf = 0; rt.chainT = 0; rt.chainArmed = false; rt.slashT = 0; rt.shock = 0;
+    rt.critT = 0; rt.critHitT = 0; rt.lastHit = null; showCritBadge('hide');
     slashGroup.visible = false; foeLine.visible = false; shieldMesh.visible = false;
     shockRing.visible = false; auraRing.visible = false; chainRing.visible = false; counterRing.visible = false;
     var rb = document.getElementById('rt-battle'); if (rb) rb.hidden = true;
@@ -4902,7 +5830,7 @@
     // v8: 돌진·구르기 — 잠깐 입력 대신 정해진 방향으로 빠르게 움직인다
     if (battle.active && rt.dashT > 0) {
       rt.dashT = Math.max(0, rt.dashT - dt);
-      var dspd = RT_MOVES.dash.speed * (rt.dashT > 0.05 ? 1 : 0.6);
+      var dspd = (rt.dashSpeed || RT_MOVES.dash.speed) * (rt.dashT > 0.05 ? 1 : 0.6);
       player.vx = rt.dashX * dspd; player.vz = rt.dashZ * dspd;
       player.x += player.vx * dt; player.z += player.vz * dt;
       resolvePlayer();
@@ -4973,6 +5901,7 @@
     }
   }
 
+  var TAG_SHOW_R = 3.2;   // v11: 채집 아이콘은 이 거리 안으로 다가갔을 때만 보인다
   // 가까이 간 상호작용 대상 (가장 가까운 하나) — 채집 노드 · 모닥불 · 전진 거점 · 작업대
   function computeNear() {
     if (!controlsAllowed() || !state.opened) return null;
@@ -5260,6 +6189,24 @@
       toast(sfx.muted ? '🔇 소리를 꿻다' : '🔊 소리를 켰다', 1200);
     });
   })();
+  // v11: 지역(기후) 단추 · 지역 카드 · 결과 화면의 다음 지역 열기
+  (function () {
+    var br = document.getElementById('btn-region');
+    if (br) br.addEventListener('click', openRegionModal);
+    [['#region-first', 'first'], ['#region-list', 'sheet']].forEach(function (pair) {
+      var box = $(pair[0]); if (!box) return;
+      box.addEventListener('click', function (ev) {
+        var b = ev.target && ev.target.closest ? ev.target.closest('button[data-region]') : null;
+        if (!b) return;
+        var id = b.getAttribute('data-region');
+        if (pair[1] === 'first') { pickFirstRegion(id); return; }
+        if (!state.tribe || !state.opened) { C.setClimate(state, id); applyClimateVisuals(true); buildRegionLists(); closeModal('#modal-region'); return; }
+        switchClimate(id);
+      });
+    });
+    var rbr = document.getElementById('rt-btn-region');
+    if (rbr) rbr.addEventListener('click', function () { closeBattle(); openRegionModal(); });
+  })();
   // v3: 종족 바꾸기 (상단 단추 · 종족 고르기 오버레이 · 종족 시트)
   $('#btn-tribe').addEventListener('click', function () {
     if (battle.active) return;
@@ -5357,6 +6304,7 @@
     lastSaved = {};
     state = C.newState();
     applyTribeBody();
+    try { applyClimateVisuals(true); } catch (e) {}
     gatherState = null; $('#gather').hidden = true;
     nodes.forEach(function (n) { n.present = true; n.respawnAt = 0; n.vis = 0; });
     fireVis = 0; fireBurst = 0; burnAmt = 0;
@@ -5397,7 +6345,10 @@
       // v7: 3인칭 가까운 시점 — 카메라 뒤이거나 화면 밖으로 한참 벗어난 노드 말풍선은 숨긴다(가장자리에 몰리지 않게)
       var vx = n.anchor.x - camera.position.x, vz = n.anchor.z - camera.position.z;
       var fwd = (camCur.look.x - camCur.pos.x) * vx + (camCur.look.z - camCur.pos.z) * vz;
-      var farN = camMode === 'follow' && (fwd <= 0.05 || p.x < -10 || p.x > Wp + 10 || p.y < -60 || p.y > (stageEl.clientHeight || window.innerHeight) + 60 || (vx * vx + vz * vz) > 169);
+      // v11: 채집 아이콘은 캐릭터가 가까이 다가갔을 때만 — 평소엔 화면을 깔끔하게 비워 둔다
+      var pdxN = n.pos.x - player.x, pdzN = n.pos.z - player.z;
+      var proxN = (pdxN * pdxN + pdzN * pdzN) <= TAG_SHOW_R * TAG_SHOW_R;
+      var farN = !proxN || (camMode === 'follow' && (fwd <= 0.05 || p.x < -10 || p.x > Wp + 10 || p.y < -60 || p.y > (stageEl.clientHeight || window.innerHeight) + 60 || (vx * vx + vz * vz) > 169));
       if (n.far !== farN) { n.far = farN; n.tag.classList.toggle('far', farN); }
       if (farN) continue;
       // v7: 아래쪽 조작 줄(조이스틱·웅크리기·상호작용 버튼)과 겹치지 않게 말풍선의 아래 한도를 비워 둔다
@@ -5471,7 +6422,16 @@
     }
   }
 
-  var lastT = performance.now(), fireUiAcc = 1, tmpV = new THREE.Vector3();
+  var lastT = performance.now(), fireUiAcc = 1, tmpV = new THREE.Vector3(), lastSeaKey = '';
+  // v11: 계절이 바뀔 때 한 줄 안내(숫자 없음)
+  function seasonToastText() {
+    var sea = C.seasonOf(state), cid = state.climate || 'meadow';
+    var m = { spring: '봄이 왔다', summer: '여름이 왔다', autumn: '가을이 왔다', winter: '겨울이 왔다' };
+    if (cid === 'meadow') return sea.icon + ' ' + (m[sea.id] || sea.name);
+    if (cid === 'wetland') return sea.id === 'rainy' ? '🌧️ 우기가 시작됐다 — 폭우와 불어난 물, 불씨를 지키자' : '🌤️ 건기가 시작됐다 — 물이 빠져 채집·탐험에 좋다';
+    if (cid === 'desert') return sea.id === 'heat' ? '🔥 혹서기가 시작됐다 — 낮 폭염, 물 관리가 중요하다' : '🌤️ 선선한 계절이 왔다 — 낮 더위가 한풀 꺾였다';
+    return sea.id === 'winter' ? '❄️ 긴 겨울이 깊어진다 — 불씨와 체온을 챙기자' : '💧 해빙기가 왔다 — 얼음이 녹고 물이 드러난다';
+  }
 
   function tick(now) {
     if (dead3d) return;   // v5: WebGL 문맥 손실 → 2.5D 폴백으로 넘어갔으면 3D 루프를 멈춘다
@@ -5496,10 +6456,14 @@
       var r = C.tickFire(state, dt);
       if (r.out) onFireOut();
     }
+    var seasonBefore = state.season;
     if (C.tickWeather(state, dt)) {
       saveState();
-      toast(C.weatherOf(state).label + ' — ' + weatherHint(), 2200);
+      if (state.season !== seasonBefore) toast(seasonToastText(), 2800);
+      else toast(C.weatherOf(state).label + ' — ' + weatherHint(), 2200);
     }
+    var seaKeyNow = (state.climate || 'meadow') + ':' + (state.season || 'spring');
+    if (seaKeyNow !== lastSeaKey) { lastSeaKey = seaKeyNow; applyVisualProfile(true); renderHud(); }
     fireUiAcc += dt;
     if (fireUiAcc >= 0.25) {
       fireUiAcc = 0;
@@ -5512,7 +6476,7 @@
     if (!rtPaused) {
       updatePlayer(dt);
       updateRtBattle(dt, now);   // v8: 실시간 전투 — 적 AI · 스킬 쿨타임 · 피격
-      updateBurstPool(dustFx, dt); updateBurstPool(hitFx, dt); updateBurstPool(sparkFx, dt);
+      updateBurstPool(dustFx, dt); updateBurstPool(hitFx, dt); updateBurstPool(sparkFx, dt); updateBurstPool(critFx, dt);
       updateGhosts(dt);          // v9: 구르기 잔상 흐리기
     }
     curNear = computeNear();
@@ -5961,6 +6925,7 @@
     setWeather: function (id) { var ok = C.setWeather(state, id); renderHud(); saveState(); return ok; },
     getMood: function () { return C.hpMood(state.hp, C.maxHpOf(state)); },
     getBattle: function () { return battle; }, getGather: function () { return gatherState; },
+    cancelGather: function () { if (gatherState) { gatherState = null; var ge = document.getElementById('gather'); if (ge) ge.hidden = true; } return true; },
     // v3
     chooseTribe: chooseTribe, showTribeSelect: showTribeSelect, openHuntModal: openHuntModal,
     campTravel: campTravel, doClothing: doClothing, doBigBag: doBigBag, doOutpost: doOutpost,
@@ -6072,6 +7037,10 @@
         sfx: { muted: sfx.muted, ctx: !!sfx.ctx },
         look: { hemiI: lookHemiI, keyI: lookKeyI, exp: lookExp, rimI: lookRimI },
         camera: { autoHold: rt.autoHold, lastDrag: rt.lastDrag },
+        critT: rt.critT, critHitT: rt.critHitT, critReady: dwarfCritReady(), lastHit: rt.lastHit,
+        badge: (function () { var el = document.getElementById('rt-crit'); return el ? el.className : ''; })(),
+        badgeOpacity: (function () { var el = document.getElementById('rt-crit'); return el ? parseFloat(getComputedStyle(el).opacity) : 0; })(),
+        skillNames: (function () { var sk = tribeSkills(); return { heavy: sk.heavy.name, dash: sk.dash.name }; })(),
         boss: null
       };
     },
@@ -6083,10 +7052,18 @@
     },
     charInfo: function () {
       var mc = 0; charBody.traverse(function (o) { if (o.isMesh) mc++; });
+      var _bb = new THREE.Box3().setFromObject(charBody);
+      var _tb = charShape && charShape.yoke ? new THREE.Box3().setFromObject(charShape.yoke) : _bb;
       return {
         meshes: mc, tribe: charBodyTribe, bodyScale: charBody.scale.toArray(),
-        height: (function () { var b = new THREE.Box3().setFromObject(charBody); return Math.round((b.max.y - b.min.y) * 100) / 100; })(),
-        width: (function () { var b = new THREE.Box3().setFromObject(charBody); return Math.round((b.max.x - b.min.x) * 100) / 100; })(),
+        height: Math.round((_bb.max.y - _bb.min.y) * 100) / 100,
+        width: Math.round((_bb.max.x - _bb.min.x) * 100) / 100,
+        depth: Math.round((_bb.max.z - _bb.min.z) * 100) / 100,
+        shoulderW: Math.round((_tb.max.x - _tb.min.x) * 100) / 100,
+        armScale: charRig.armR ? Math.round(charRig.armR.scale.x * 100) / 100 : 1,
+        legScale: charRig.legR ? Math.round(charRig.legR.scale.x * 100) / 100 : 1,
+        headScale: charShape && charShape.headG ? Math.round(charShape.headG.scale.x * 100) / 100 : 1,
+        build: TRIBE_BODY_BUILD[charBodyTribe || 'human'],
         axeVisible: !!(charAxe && charAxe.visible), clubVisible: !!(charClub && charClub.visible),
         joints: Object.keys(charRig).filter(function (k) { return !!charRig[k]; }).length,
         ghostPool: ghostPool.length, ghostMat: ghostPool.length ? ('#' + ghostPool[0].userData.mat.color.getHexString()) : null
@@ -6125,9 +7102,10 @@
         huntReturn: huntReturn ? { x: Math.round(huntReturn.x * 100) / 100, z: Math.round(huntReturn.z * 100) / 100 } : null,
         darkT: Math.round(critterState.darkT * 10) / 10, stage: fk < 0.02 ? 3 : (fk < 0.42 ? 2 : (fk < 0.70 ? 1 : 0)), order: CRITTER_ORDER,
         critters: critters.map(function (c) {
-          return { kind: c.kind, vis: c.g.visible, x: Math.round(c.x * 100) / 100, z: Math.round(c.z * 100) / 100,
+          return { kind: c.kind, name: c.name, icon: c.icon, vis: c.g.visible, x: Math.round(c.x * 100) / 100, z: Math.round(c.z * 100) / 100,
                    distFire: Math.round(Math.hypot(c.x - FIRE_POS.x, c.z - FIRE_POS.z) * 100) / 100, moving: c.moving };
-        })
+        }),
+        critterNames: (C.climateOf(state).critters || []).map(function (c) { return c.name; })
       };
     },
     // v10 (검수용): 가로모드 · 회전 안내 · 게임지 · 깃발
@@ -6155,6 +7133,93 @@
       return { x: Math.round(p.x / w * 100) / 100, y: Math.round(p.y / h * 100) / 100 };
     },
     setPortraitContinue: function (on) { portraitOk = !!on; store.set('tp.portraitOk', portraitOk ? '1' : '0'); updateRotateGuard(); return portraitOk; },
+    // v11 (검수용): 4대 기후 · 계절 · 넓은 맵 구역 · 근접 채집 아이콘 · 지역 토벌
+    v11: function () {
+      var cl = C.climateOf(state), sea = C.seasonOf(state);
+      var rg = C.regionGoal(state);
+      var zoneCounts = {};
+      ZONES.forEach(function (z) { zoneCounts[z.id] = 0; });
+      var nlist = nodes.map(function (n) {
+        if (zoneCounts[n.zone] !== undefined) zoneCounts[n.zone]++;
+        var pd = Math.sqrt((n.pos.x - player.x) * (n.pos.x - player.x) + (n.pos.z - player.z) * (n.pos.z - player.z));
+        var df = Math.sqrt(n.pos.x * n.pos.x + (n.pos.z - 0.42) * (n.pos.z - 0.42));
+        return { id: n.id, type: n.type, zone: n.zone, zoneName: n.zoneName, x: n.pos.x, z: n.pos.z,
+                 distFire: Math.round(df * 100) / 100, distPlayer: Math.round(pd * 100) / 100,
+                 tagFar: !!n.far, tagNear: !!n.near, tagVisible: !!(n.far === false && !n.tagOff && n.enabled && n.present),
+                 model: n.model || null, present: n.present };
+      });
+      var dists = nlist.map(function (n) { return n.distFire; });
+      var snowEl = document.getElementById('snow-layer'), rainEl = document.getElementById('rain-layer');
+      var groundKind = groundMat.map === CLIMATE_GROUND_TEX.snow ? 'snow' : (groundMat.map === CLIMATE_GROUND_TEX.desert ? 'desert' : (groundMat.map === CLIMATE_GROUND_TEX.wetland ? 'wetland' : (PBR.ground && groundMat.map === PBR.ground.color ? 'pbr' : 'meadow')));
+      return {
+        climate: cl.id, climateName: cl.name, climateIcon: cl.icon, climateLine: cl.line,
+        season: sea.id, seasonName: sea.name, seasonIcon: sea.icon, seasonIdx: sea.idx,
+        seasonT: Math.round((state.seasonT || 0) * 10) / 10, seasonSec: sea.len, seasons: cl.seasons,
+        weather: state.weather, weatherLabel: C.weatherOf(state).label, weatherDecay: Math.round(C.weatherDecayMult(state) * 1000) / 1000,
+        regionKills: state.regionKills, regionGoal: rg, currentCleared: rg.cleared,
+        regionsCleared: { meadow: C.regionCleared(state, 'meadow'), wetland: C.regionCleared(state, 'wetland'), desert: C.regionCleared(state, 'desert'), snow: C.regionCleared(state, 'snow') },
+        nextRegion: C.nextRegion(state),
+        mapR: BOUND_R, zoneDefs: ZONES.map(function (z) { return { id: z.id, name: z.name, x: z.x, z: z.z, r: z.r }; }),
+        zoneCounts: zoneCounts, nodes: nlist,
+        maxNodeDist: dists.length ? Math.round(Math.max.apply(null, dists) * 100) / 100 : 0,
+        nearFireCount: nlist.filter(function (n) { return n.distFire <= 4.4; }).length,
+        nodeCount: nlist.length, tagShowR: TAG_SHOW_R,
+        visuals: {
+          ground: groundKind, groundColor: '#' + groundMat.color.getHexString(), farGround: '#' + farGround.material.color.getHexString(),
+          fogColor: '#' + scene.fog.color.getHexString(), fogNear: Math.round(scene.fog.near * 10) / 10, fogFar: Math.round(scene.fog.far * 10) / 10,
+          hemiI: Math.round(lookHemiI * 100) / 100, keyI: Math.round(lookKeyI * 100) / 100, exp: Math.round(lookExp * 100) / 100,
+          skyKey: lookSkyIdx,
+          groups: { meadow: climateGroups.meadow.visible, wetland: climateGroups.wetland.visible, desert: climateGroups.desert.visible, snow: climateGroups.snow.visible },
+          snowOpacity: snowEl ? parseFloat(getComputedStyle(snowEl).opacity) : 0,
+          rainOpacity: rainEl ? parseFloat(getComputedStyle(rainEl).opacity) : 0,
+          rockColor: '#' + rockMat.color.getHexString(), leaf0: '#' + leafMats[0].color.getHexString(),
+          waterColor: springWaterMat ? ('#' + springWaterMat.color.getHexString()) : null,
+          snowIce: climateRefs.snowIce ? climateRefs.snowIce.visible : false,
+          snowThaw: climateRefs.snowThaw ? climateRefs.snowThaw.visible : false,
+          pondScale: climateRefs.wetlandPonds ? Math.round(climateRefs.wetlandPonds[0].mesh.scale.x * 100) / 100 : null
+        },
+        critterNames: (cl.critters || []).map(function (c) { return c.name; }),
+        critterModels: critters.map(function (c) { return c.kind + ':' + c.name; }),
+        regionModalShown: !document.getElementById('modal-region').hidden,
+        regionCards: document.querySelectorAll('#region-list .region-card').length,
+        regionFirstCards: document.querySelectorAll('#region-first .region-card').length,
+        regionBadge: (function () { var e = document.getElementById('region-badge'); return e ? e.textContent : ''; })(),
+        regionBtnLabel: (function () { var e = document.getElementById('btn-region'); return e ? e.getAttribute('aria-label') : ''; })(),
+        appClasses: app.className
+      };
+    },
+    gfxInfo: function () {
+      var out = { grassMode: grassInst ? 'glb' : 'proc', grassTint: !!(grassInst && grassInst.tinted), grassMatColor: grassInst ? '#' + grassInst.meshes[0].material.color.getHexString() : null,
+                  grassMapIsTint: !!(grassInst && grassInst.meshes[0].material.map && grassInst.meshes[0].material.map.isCanvasTexture && grassInst.tinted),
+                  mats: {} };
+      Object.keys(_matCache).forEach(function (k) { var m = _matCache[k], ud = m.userData || {}; out.mats[k] = { kind: ud.kind, tinted: !!(ud.baseMap && m.map !== ud.baseMap), color: '#' + m.color.getHexString() }; });
+      return out;
+    },
+    // 검수용: 시간(날씨·계절 시계)을 빠르게 흘려보낸다 — 실제 tick 과 같은 core 규칙을 쓴다
+    advanceTime: function (sec) {
+      var left = sec, changed = 0, seasonChanges = 0, before = state.season;
+      while (left > 0) {
+        var st = Math.min(0.25, left); left -= st;
+        if (C.tickWeather(state, st)) changed++;
+        if (state.season !== before) { before = state.season; seasonChanges++; }
+      }
+      lastSeaKey = (state.climate || 'meadow') + ':' + (state.season || 'spring');
+      applyVisualProfile(true); renderHud(); saveState();
+      if (seasonChanges) toast(seasonToastText(), 2800);
+      return { season: state.season, seasonT: Math.round(state.seasonT * 10) / 10, weather: state.weather, changed: changed, seasonChanges: seasonChanges };
+    },
+    setClimate: function (id) { return switchClimate(id); },
+    setSeason: function (id) { var ok = C.setSeason(state, id); if (ok) { applyClimateVisuals(true); renderHud(); saveState(); } return ok; },
+    setWeather: function (id) { var ok = C.setWeather(state, id); if (ok) { applyVisualProfile(true); renderHud(); saveState(); } return ok; },
+    teleport: function (x, z, camYawOpt) {
+      player.x = x; player.z = z; player.vx = 0; player.vz = 0; player.speed = 0; player.moveAmt = 0;
+      if (camYawOpt !== undefined) camYaw = camYawOpt;
+      charGroup.position.x = x; charGroup.position.z = z;
+      if (charDecal) { charDecal.position.x = x; charDecal.position.z = z; }
+      updateFollowGoal(); camGoal = followGoal; camCur.pos.copy(followGoal.pos); camCur.look.copy(followGoal.look);
+      camera.position.copy(camCur.pos); camera.lookAt(camCur.look);
+      return { x: player.x, z: player.z, camYaw: camYaw };
+    },
     // 검수용: 들쉐/안전링을 시간 흘리며 돌린다(헤드리스 2fps에서도 빠르게)
     critterStep: function (sec) {
       var step = 1 / 30, n = Math.max(1, Math.round((sec || step) / step));

@@ -161,6 +161,70 @@
       }
     },
 
+    // ───────────────────────── v11: 4대 기후(지역) · 계절 · 지역 토벌 ─────────────────────────
+    // 시작 지역을 초원·습지·사막·설원 중에 고르고, 지역마다 자기 계절 순환과 날씨 결을 겪는다.
+    // 숫자는 화면에 쓰지 않는다(지역 카드·안내는 말로만). 초원(meadow)은 v10의 날씨·수치를 그대로 둔다.
+    climates: {
+      order: ['meadow', 'wetland', 'desert', 'snow'],
+      list: {
+        meadow: {
+          id: 'meadow', name: '초원', icon: '🌾',
+          line: '넓은 잔디·숲·시냇물 — 뚜렷한 사계절',
+          seasons: ['spring', 'summer', 'autumn', 'winter'], seasonSec: 120,
+          seasonInfo: { spring: { name: '봄', icon: '🌸' }, summer: { name: '여름', icon: '☀️' }, autumn: { name: '가을', icon: '🍂' }, winter: { name: '겨울', icon: '❄️' } },
+          seasonDecay: { spring: 1, summer: 1, autumn: 1, winter: 1 },
+          weather: {},
+          critters: [{ kind: 'mouse', name: '들쥐', icon: '🐭' }, { kind: 'rabbit', name: '들토끼', icon: '🐇' }],
+          goalNeed: 2, goalText: '초원 사냥터에서 들짐승을 사냥해 초원을 지켜내자'
+        },
+        wetland: {
+          id: 'wetland', name: '습지', icon: '🌿',
+          line: '덥고 습함 — 우기엔 폭우와 불어난 물, 건기엔 빠진 물가',
+          seasons: ['rainy', 'dry'], seasonSec: 90,
+          seasonInfo: { rainy: { name: '우기', icon: '🌧️' }, dry: { name: '건기', icon: '🌤️' } },
+          seasonDecay: { rainy: 1.12, dry: 0.95 },
+          weather: {
+            day:   { label: '🌤️ 무더위 · 습함', decay: 1.10 },
+            dusk:  { label: '🌫️ 해 질 녘 · 옅은 안개', decay: 1.12, wind: true },
+            night: { label: '🌙 밤 · 습한 냉기', decay: 1.22 },
+            rain:  { label: '🌧️ 폭우 · 물 불어남', decay: 1.75, wind: true, springFactor: 0.60 }
+          },
+          critters: [{ kind: 'mouse', name: '물쥐', icon: '🐭' }, { kind: 'rabbit', name: '개구리', icon: '🐸' }],
+          goalNeed: 2, goalText: '습지 사냥터에서 들짐승을 사냥해 습지를 지켜내자'
+        },
+        desert: {
+          id: 'desert', name: '사막', icon: '🏜️',
+          line: '낮엔 폭염·밤엔 한파 — 극심한 일교차, 오아시스',
+          seasons: ['heat', 'cool'], seasonSec: 90,
+          seasonInfo: { heat: { name: '혹서기', icon: '🔥' }, cool: { name: '선선한 계절', icon: '🌤️' } },
+          seasonDecay: { heat: 1.10, cool: 0.94 },
+          weather: {
+            day:   { label: '🔥 낮 · 폭염', decay: 1.45, hot: true },
+            dusk:  { label: '🌇 해 질 녘 · 모래바람', decay: 1.15, wind: true },
+            night: { label: '🥶 밤 · 한파', decay: 1.55 },
+            rain:  { label: '🌪️ 모래바람', decay: 1.30, wind: true, springFactor: 0.80 }
+          },
+          critters: [{ kind: 'mouse', name: '모래쥐', icon: '🐭' }, { kind: 'rabbit', name: '사막토끼', icon: '🐇' }],
+          goalNeed: 2, goalText: '사막 사냥터에서 들짐승을 사냥해 사막을 지켜내자'
+        },
+        snow: {
+          id: 'snow', name: '설원', icon: '❄️',
+          line: '추위와 긴 겨울, 가끔 해빙기 — 불씨·체온 관리',
+          seasons: ['winter', 'thaw'], seasonSec: 120,
+          seasonInfo: { winter: { name: '긴 겨울', icon: '❄️' }, thaw: { name: '해빙기', icon: '💧' } },
+          seasonDecay: { winter: 1.15, thaw: 0.92 },
+          weather: {
+            day:   { label: '❄️ 낮 · 눈부심', decay: 1.25 },
+            dusk:  { label: '🌆 해 질 녘 · 칼바람', decay: 1.30, wind: true },
+            night: { label: '🥶 밤 · 혹한', decay: 1.60 },
+            rain:  { label: '🌨️ 눈보라', decay: 1.85, wind: true, springFactor: 0.75 }
+          },
+          critters: [{ kind: 'mouse', name: '흰들쥐', icon: '🐭' }, { kind: 'rabbit', name: '눈토끼', icon: '🐇' }],
+          goalNeed: 2, goalText: '설원 사냥터에서 들짐승을 사냥해 설원을 지켜내자'
+        }
+      }
+    },
+
     // v2: 무기 내구도 — 돌도끼는 채집(잔가지·돌)·사냥 공격마다 닳는다. 0 = 부러짐(맨손 수준)
     durability: { max: 12, toughAt: 0.67, wornAt: 0.34, worry: '튼튼함', worn: '닳음', cracked: '금 감', broken: '부러짐' },
     repair: { cost: { stone: 1, wood: 1 } },
@@ -247,7 +311,9 @@
       fuelGuard: 'tp.fuelGuard', fuelGuardSec: 'tp.fuelGuardSec', savedAt: 'tp.savedAt',
       // v3: 종족 · 종족 의복 · 확장 가방 · 전진 거점 · 지금 있는 거점 · 멧돼지 처치 수
       tribe: 'tp.tribe', clothing: 'tp.clothing', bigBag: 'tp.gear.bigBag',
-      killsBoar: 'tp.kills.boar', outpost: 'tp.outpost', camp: 'tp.camp'
+      killsBoar: 'tp.kills.boar', outpost: 'tp.outpost', camp: 'tp.camp',
+      // v11: 시작 지역(기후) · 계절 · 계절 시계 · 지역별 토벌 수
+      climate: 'tp.climate', season: 'tp.season', seasonT: 'tp.seasonT', regionKills: 'tp.regionKills'
     }
   };
 
@@ -279,7 +345,12 @@
       weather: 'day',  // v2: 날씨·낮밤
       weatherT: 0,     // v2: 지금 날씨가 이어진 초
       fuelGuard: 0,    // v2: 좋은 장작으로 보강한 저항 (0~1)
-      fuelGuardSec: 0  // v2: 저항이 남은 초
+      fuelGuardSec: 0, // v2: 저항이 남은 초
+      // v11: 4대 기후(지역) · 계절
+      climate: 'meadow',
+      season: 'spring',
+      seasonT: 0,
+      regionKills: { meadow: 0, wetland: 0, desert: 0, snow: 0 }
     };
   }
 
@@ -488,10 +559,68 @@
     return m;
   }
 
+  // ---------- v11: 4대 기후(지역) · 계절 ----------
+  function climateOf(state) {
+    return DATA.climates.list[(state && state.climate) || 'meadow'] || DATA.climates.list.meadow;
+  }
+  function climateWeather(state) {
+    var cl = climateOf(state);
+    var w = DATA.weather.states[state.weather] || DATA.weather.states.day;
+    var o = cl.weather && cl.weather[w.id];
+    if (!o) return w;
+    var m = {};
+    Object.keys(w).forEach(function (k) { m[k] = w[k]; });
+    Object.keys(o).forEach(function (k) { m[k] = o[k]; });
+    return m;
+  }
+  function seasonOf(state) {
+    var cl = climateOf(state);
+    var id = (state && state.season) || cl.seasons[0];
+    if (cl.seasons.indexOf(id) < 0) id = cl.seasons[0];
+    var info = cl.seasonInfo[id] || { name: id, icon: '' };
+    return { id: id, name: info.name, icon: info.icon, idx: cl.seasons.indexOf(id), len: cl.seasonSec, list: cl.seasons };
+  }
+  function setClimate(state, id) {
+    var cl = DATA.climates.list[id];
+    if (!cl) return { ok: false, reason: 'climate' };
+    var same = state.climate === id;
+    state.climate = id; state.season = cl.seasons[0]; state.seasonT = 0;
+    return { ok: true, same: same, climate: id, name: cl.name, season: state.season };
+  }
+  function setSeason(state, id) {
+    var cl = climateOf(state);
+    if (cl.seasons.indexOf(id) < 0) return false;
+    state.season = id; state.seasonT = 0;
+    return true;
+  }
+  function regionKillsOf(state, id) {
+    return (state && state.regionKills && state.regionKills[id]) || 0;
+  }
+  function regionGoal(state) {
+    var cl = climateOf(state);
+    var k = regionKillsOf(state, cl.id);
+    return { climate: cl.id, name: cl.name, icon: cl.icon, kills: k, need: cl.goalNeed, cleared: k >= cl.goalNeed, text: cl.goalText };
+  }
+  function regionCleared(state, id) {
+    var cl = DATA.climates.list[id];
+    if (!cl) return false;
+    return regionKillsOf(state, id) >= cl.goalNeed;
+  }
+  function nextRegion(state) {
+    var order = DATA.climates.order, cur = climateOf(state).id, at = order.indexOf(cur);
+    for (var k = 1; k <= order.length; k++) {
+      var id = order[(at + k) % order.length];
+      if (!regionCleared(state, id)) return id;
+    }
+    return null;
+  }
+
   // ---------- v2: 날씨·낮밤 ----------
-  function weatherOf(state) { return DATA.weather.states[state.weather] || DATA.weather.states.day; }
+  function weatherOf(state) { return climateWeather(state); }
   function weatherDecayMult(state) {
-    var w = weatherOf(state);
+    var w = climateWeather(state);
+    var cl = climateOf(state);
+    var sea = seasonOf(state);
     var extra = w.decay - 1;
     var t = tribeOf(state), c = clothingOf(state);
     if (w.id === 'night' && extra > 0) {
@@ -502,9 +631,14 @@
       else if (c && c.coldResist === 'half') m = Math.min(m, 0.75);
       extra *= m;
     } else if (w.id === 'day' && t && t.dayHeat) {
-      // 땡뺕(낮): 거인은 더위에 약하고(＋0.12) 소인은 강하다(−0.08). 가죽 망토를 입으면 더위를 견딘다(0)
-      extra = (c && c.heatResist) ? 0 : t.dayHeat;
+      // 땡볕(낮): 거인은 더위에 약하고(＋0.12) 소인은 강하다(−0.08). 가죽 망토를 입으면 더위를 견딘다(0)
+      // v11: 초원(기본 날씨)은 그대로, 사막처럼 hot 인 날씨는 기본 폭염 위에 종족 더위 성분을 더한다
+      if (w.hot) extra = extra + ((c && c.heatResist) ? 0 : t.dayHeat);
+      else if (!cl.weather || !cl.weather.day) extra = (c && c.heatResist) ? 0 : t.dayHeat;
     }
+    // v11: 기후별 계절 배율 (초원은 1이라 v10 수치 그대로)
+    var sm = (cl.seasonDecay && cl.seasonDecay[sea.id]) || 1;
+    if (sm !== 1) extra = (1 + extra) * sm - 1;
     if (extra > 0 && w.wind && state.fuelGuard > 0 && state.fuelGuardSec > 0) extra *= (1 - state.fuelGuard);
     return Math.max(0.5, 1 + extra);
   }
@@ -517,6 +651,17 @@
       state.weatherT -= DATA.weather.phaseSec;
       var idx = DATA.weather.order.indexOf(state.weather);
       state.weather = DATA.weather.order[(idx + 1) % DATA.weather.order.length];
+      changed = true;
+    }
+    // v11: 계절 시계 — 시간이 지나면 같은 기후 안에서 계절이 돌아간다
+    var cl = climateOf(state);
+    var si = cl.seasons.indexOf(state.season);
+    if (si < 0) { state.season = cl.seasons[0]; si = 0; }
+    state.seasonT = (state.seasonT || 0) + dtSec;
+    while (state.seasonT >= cl.seasonSec) {
+      state.seasonT -= cl.seasonSec;
+      si = (si + 1) % cl.seasons.length;
+      state.season = cl.seasons[si];
       changed = true;
     }
     return changed;
@@ -604,17 +749,13 @@
   }
 
   // 지금 걸려 있는 속도 안내 (화면 표시용 — 숫자 없이 말로)
+  // v11: 채집 바 문구를 한 줄로 정리 — '묵직해서 느림'은 채집 시간을 바꾸지 않으므로 뺀다(실제 과적일 때만),
+  //      상태 뱃지와 겹치는 '어둠에 느림'도 반복해 넣지 않는다. 가장 중요한 한 가지만 보인다.
   function speedNote(state) {
-    var parts = [];
-    if (axeUsable(state)) parts.push('돌도끼로 빠르게');
-    if (isDark(state)) parts.push('어둠에 느림');
-    if (state.crawling) parts.push('탈진이라 느림');
-    var bm = bagMood(state);
-    if (bm.key === 'heavy') parts.push('묵직해서 느림');
-    if (bm.key === 'over') parts.push('과적이라 느림');
-    if (state.weather === 'rain' && state.crawling === false) parts.push('비 와서 샘물이 넘침');
-    // v8: 종족별 '느림/빠름' 문구 제거 — 채집 시간은 전 종족 같다
-    return parts.join(' · ');
+    if (state.crawling) return '탈진이라 느림';
+    if (bagMood(state).key === 'over') return '과적이라 느림';
+    if (axeUsable(state)) return '돌도끼로 빠르게';
+    return '';
   }
 
   function addRes(state, res, n) {
@@ -1073,6 +1214,15 @@
       if (after.word && after.word !== beforeTitle) out.titleUp = after;
       if (boarUnlocked(state) && !wasUnlocked) out.unlockedBoar = true;
       state.hp = Math.max(1, b.player.hp);
+      // v11: 지역 토벌 진칟 — 이번 처치로 지역 목표를 넘기면 다음 기후가 열린다
+      var rcl = climateOf(state);
+      if (!state.regionKills) state.regionKills = { meadow: 0, wetland: 0, desert: 0, snow: 0 };
+      var wasCleared = regionKillsOf(state, rcl.id) >= rcl.goalNeed;
+      state.regionKills[rcl.id] = regionKillsOf(state, rcl.id) + 1;
+      var nowCleared = state.regionKills[rcl.id] >= rcl.goalNeed;
+      out.region = { climate: rcl.id, name: rcl.name, kills: state.regionKills[rcl.id], need: rcl.goalNeed,
+                     cleared: nowCleared, justCleared: !wasCleared && nowCleared,
+                     next: nowCleared ? nextRegion(state) : null };
     } else if (b.phase === 'fled') {
       state.hp = Math.max(1, b.player.hp);
     } else if (b.phase === 'down' || b.phase === 'lost') {
@@ -1149,6 +1299,11 @@
     o[K.killsBoar] = String((s.kills && s.kills.boar) || 0);
     o[K.outpost] = JSON.stringify({ built: (s.outpost && s.outpost.built) ? 1 : 0, stash: (s.outpost && s.outpost.stash) || emptyStash() });
     o[K.camp] = s.camp || 'home';
+    // v11: 기후(지역) · 계절 · 지역별 토벌 수
+    o[K.climate] = s.climate || 'meadow';
+    o[K.season] = s.season || 'spring';
+    o[K.seasonT] = String(Math.round((s.seasonT || 0) * 10) / 10);
+    o[K.regionKills] = JSON.stringify(s.regionKills || { meadow: 0, wetland: 0, desert: 0, snow: 0 });
     return o;
   }
 
@@ -1234,6 +1389,24 @@
       }
     } catch (e) {}
     s.camp = (get(K.camp) === 'outpost' && s.outpost.built) ? 'outpost' : 'home';
+    // v11: 기후(지역) · 계절 · 지역별 토벌 수
+    var clm = get(K.climate);
+    s.climate = DATA.climates.list[clm] ? clm : 'meadow';
+    s.season = DATA.climates.list[s.climate].seasons[0];
+    var sea = get(K.season);
+    if (sea && DATA.climates.list[s.climate].seasons.indexOf(sea) >= 0) s.season = sea;
+    var st2 = parseFloat(get(K.seasonT));
+    s.seasonT = isFinite(st2) && st2 >= 0 ? Math.min(DATA.climates.list[s.climate].seasonSec, st2) : 0;
+    s.regionKills = { meadow: 0, wetland: 0, desert: 0, snow: 0 };
+    try {
+      var rk = JSON.parse(get(K.regionKills) || 'null');
+      if (rk && typeof rk === 'object') {
+        DATA.climates.order.forEach(function (id) {
+          var n = parseInt(rk[id], 10);
+          s.regionKills[id] = isFinite(n) && n > 0 ? n : 0;
+        });
+      }
+    } catch (e) {}
     return s;
   }
 
@@ -1276,6 +1449,15 @@
     bagMood: bagMood,
     weatherOf: weatherOf,
     weatherDecayMult: weatherDecayMult,
+    // v11: 4대 기후(지역) · 계절 · 지역 토벌
+    climateOf: climateOf,
+    climateWeather: climateWeather,
+    seasonOf: seasonOf,
+    setClimate: setClimate,
+    setSeason: setSeason,
+    regionGoal: regionGoal,
+    regionCleared: regionCleared,
+    nextRegion: nextRegion,
     fireDecayPerSec: fireDecayPerSec,
     tickWeather: tickWeather,
     setWeather: setWeather,
