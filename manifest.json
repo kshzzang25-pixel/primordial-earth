@@ -1,0 +1,12 @@
+{
+  "name": "프라이멀 어스",
+  "short_name": "프라이멀 어스",
+  "description": "모닥불을 지키며 원시의 초원을 살아남는 웹 3D 생존 게임",
+  "lang": "ko",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "landscape",
+  "background_color": "#0a0f18",
+  "theme_color": "#131b27"
+}

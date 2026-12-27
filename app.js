@@ -263,6 +263,7 @@
     $('#next-step').setAttribute('data-step', nsKey);
 
     $('#craft-badge').hidden = !(C.canCraftAxe(state) || C.canRepairAxe(state) || C.canCraftClothing(state) || C.canCraftBigBag(state) || C.canBuildOutpost(state));
+    var lcb = $('#land-craft-badge'); if (lcb) lcb.hidden = $('#craft-badge').hidden;
     $('#craft-sub').textContent = state.axeEquipped ? ('돌도끼 · ' + C.axeWord(state)) : '작업대 · 돌도끼';
     $('#hunt-sub').textContent = state.crawling ? '들토끼 · 탈진 상태' : (C.boarUnlocked(state) ? '들토끼 · 멧돼지' : ('들토끼 · ' + C.weaponWord(state)));
     if (charAxe) charAxe.visible = C.axeUsable(state);   // 부러진 돌도끼는 손에서 사라진다
@@ -2474,6 +2475,10 @@
   var BOUND_C = { x: 0, z: -0.35 }, BOUND_R = 8.3, CAM_BOUND_R = 9.8;
   // v9(22:25~22:26 지시): 거점(모닥불)과 분리된 전용 사냥터(전투 필드) — 모닥불에서 약 8.7m 떨어진 탁 트인 마른풀 초원
   var ARENA = { x: 7.4, z: 4.4, r: 3.7 };
+  // v10: 사냥터 입구 깃발을 흙길 입구(4.95, 2.85)에서 길 오른쪽 바깥 2.4m + 거점 쪽 0.6m 물러난 자리로 — 대치(전투) 시야에서 완전히 빠진다
+  var HUNT_ENTRY = { x: 4.95, z: 2.85 };
+  var HUNT_FLAG = { x: 5.56, z: 0.45 };
+  var huntFlagGroup = null;
   var FOLLOW_DIST = 4.4, FOLLOW_LOOK_H = 1.18, FOLLOW_PITCH = 0.40;
   var CAM_PITCH_MIN = 0.12, CAM_PITCH_MAX = 0.95;
   // v8: 지도 축소·확대(두 손가락 핀치 · 마우스 휠 · +/- 키) — 따라가는 카메라 거리 배율(1 = 기본 3인칭, 클수록 멀리 조감)
@@ -3162,14 +3167,15 @@
     var clothMat = new THREE.MeshStandardMaterial({ map: scaleTex(canvasPBR.color, 2, 2), color: 0xa23c2c, roughness: 0.95, side: THREE.DoubleSide });
     var cloth = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.32, 0.024), clothMat); cloth.position.set(0.30, 1.68, 0); flag.add(cloth);
     var skullBone = new THREE.Mesh(new THREE.DodecahedronGeometry(0.075, 0), new THREE.MeshStandardMaterial({ color: 0xd8cfb8, roughness: 0.8 })); skullBone.position.set(0, 2.06, 0); skullBone.scale.set(1, 1.1, 0.8); flag.add(skullBone);
-    shadowOn(flag); flag.position.set(4.95, 0, 2.85); flag.rotation.y = -0.5; scene.add(flag);
+    shadowOn(flag); flag.position.set(HUNT_FLAG.x, 0, HUNT_FLAG.z); flag.rotation.y = -0.5; scene.add(flag); huntFlagGroup = flag;
     // ④ 둘레 경계 표식 — 입구(거점 쪽)는 비우고 돌·바위·풀숲을 고리처럼(충돌 없음)
     var ringN = 16;
     for (var ri = 0; ri < ringN; ri++) {
       var a = (ri / ringN) * Math.PI * 2 + 0.18;
       var rr = ARENA.r + 0.55 + (ri % 3) * 0.16;
       var sx2 = ARENA.x + Math.cos(a) * rr, sz2 = ARENA.z + Math.sin(a) * rr;
-      if (Math.hypot(sx2 - 4.95, sz2 - 2.85) < 1.4) continue;   // 입구
+      if (Math.hypot(sx2 - HUNT_ENTRY.x, sz2 - HUNT_ENTRY.z) < 1.4) continue;   // 입구
+      if (Math.hypot(sx2 - HUNT_FLAG.x, sz2 - HUNT_FLAG.z) < 1.7) continue;    // v10: 옆으로 옮긴 깃발 자리
       var mdl = (ri % 4 === 0) ? 'rock_small_b' : ((ri % 4 === 1) ? 'rock_small_a' : ((ri % 4 === 2) ? 'bush_b' : 'grass_tuft'));
       if (!MODELS[mdl]) continue;
       var o = mdl === 'grass_tuft' ? { w: 0.85 } : { w: mdl === 'bush_b' ? 0.85 : 0.55 };
@@ -3334,9 +3340,16 @@
   function resize() {
     var w = stageEl.clientWidth || window.innerWidth;
     var h = stageEl.clientHeight || window.innerHeight;
+    // v10: 가로모드(viewport width > height) — 화면을 꽉 채우고 시원한 광각(FOV 56)으로
+    //      (stage 크기는 #app max-width 에 좌우되므로 viewport 기준으로 판단)
+    var isLand = window.innerWidth > window.innerHeight;
+    app.classList.toggle('land', isLand);
+    var wantFov = isLand ? 56 : 47;
+    if (Math.abs(camera.fov - wantFov) > 0.01) { camera.fov = wantFov; }
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
+    try { updateRotateGuard(); } catch (e) {}
     // HUD 위·아래 사이에 남는 무대 높이가 좁으면(짧은 화면) 카메라를 그만큼 뒤로 물러나게 한다
     var topEl = $('#hud-top'), botEl = $('#hud-bottom');
     var ht = topEl ? topEl.getBoundingClientRect().bottom : 0;
@@ -4816,6 +4829,8 @@
   function updateFollowGoal() {
     var aspect = camera.aspect || 0.5;
     var mul = Math.max(1, Math.min(1.4, 0.66 / aspect));      // 세로 화면(폰)에선 조금 더 뒤에서
+    // v10: 가로모드(width > height)에서는 한 뼘 넉넉히 뒤로 밀어 거점↔사냥터·좌우 회피 공간이 시원하게 보이게
+    if (aspect > 1) mul *= 1.16;
     var d = FOLLOW_DIST * mul * zoomCur;                     // v8: 지도 줌 배율
     var pitchEff = Math.max(CAM_PITCH_MIN, Math.min(CAM_PITCH_MAX, camPitch + (zoomCur - 1) * 0.055));
     var fx = -Math.sin(camYaw), fz = -Math.cos(camYaw);
@@ -5025,6 +5040,11 @@
       if (touchCtlEl) touchCtlEl.classList.toggle('off', !show);
       if (!show && input.joy.active) joyReset();
       if (!show) { curNear = null; }
+    }
+    // v10: 가로모드 평시 오른손 엄지 단추(사냥·제작)는 전투 중이 아닐 때만
+    if (landActionsEl) {
+      var laShow = show && app.classList.contains('land') && !battle.active && !gatherState;
+      if (landActionsEl.hidden === laShow) landActionsEl.hidden = !laShow;
     }
     var c = curNear;
     var key = c ? (c.kind + '|' + c.ico + '|' + c.label + '|' + (c.node ? c.node.id : '')) : '';
@@ -5866,6 +5886,27 @@
   }
   if (hudToggle) hudToggle.addEventListener('click', function () { setHudCompact(!app.classList.contains('hud-compact')); });
   setHudCompact(true);
+
+  // ───────── v10: 가로모드 보조 단추(사냥·제작) · 세로 회전 안내 오버레이 ─────────
+  var rotateGuardEl = document.getElementById('rotate-guard');
+  var portraitOk = store.get('tp.portraitOk') === '1';
+  function updateRotateGuard() {
+    if (!rotateGuardEl) return;
+    var w = window.innerWidth, h = window.innerHeight;
+    var show = (h > w) && w <= 540 && !portraitOk && app.classList.contains('rt');   // 3D 가로모드 화면의 폰 세로에서만 — 2.5D 폴백·가로·넓은 화면은 그대로
+    rotateGuardEl.classList.toggle('show', show);
+    if (rotateGuardEl.hidden === show) rotateGuardEl.hidden = !show;
+  }
+  var rgContinue = document.getElementById('btn-portrait-continue');
+  if (rgContinue) rgContinue.addEventListener('click', function () {
+    portraitOk = true; store.set('tp.portraitOk', '1'); updateRotateGuard();
+  });
+  var landActionsEl = document.getElementById('land-actions');
+  var landCraftBtn = document.getElementById('land-craft'), landHuntBtn = document.getElementById('land-hunt');
+  if (landCraftBtn) landCraftBtn.addEventListener('click', function () { openCraft(); });
+  if (landHuntBtn) landHuntBtn.addEventListener('click', function () { startHunt(); });
+  window.addEventListener('orientationchange', function () { setTimeout(function () { try { resize(); } catch (e) {} }, 80); });
+  updateRotateGuard();
   if (charAxe) charAxe.visible = state.axeEquipped;
   syncCharWeapon();
   placePlayerAtCamp(state.camp, true);   // v7: 도착 좌표·3인칭 카메라 초기 자세
@@ -6077,6 +6118,8 @@
       var fk = Math.max(0, Math.min(1, state.fire / D.fire.max));
       return {
         arena: { x: ARENA.x, z: ARENA.z, r: ARENA.r, distFromFire: Math.round(Math.hypot(ARENA.x - FIRE_POS.x, ARENA.z - FIRE_POS.z) * 100) / 100 },
+        flag: { x: HUNT_FLAG.x, z: HUNT_FLAG.z, distEntry: Math.round(Math.hypot(HUNT_FLAG.x - HUNT_ENTRY.x, HUNT_FLAG.z - HUNT_ENTRY.z) * 100) / 100 },
+        entry: { x: HUNT_ENTRY.x, z: HUNT_ENTRY.z },
         fire: Math.round(state.fire * 10) / 10, fireK: Math.round(fk * 100) / 100,
         safeR: Math.round(safeRadius() * 100) / 100, safeRingVisible: safeRing.visible, safeRingOpacity: Math.round(safeRing.material.opacity * 100) / 100,
         huntReturn: huntReturn ? { x: Math.round(huntReturn.x * 100) / 100, z: Math.round(huntReturn.z * 100) / 100 } : null,
@@ -6087,6 +6130,31 @@
         })
       };
     },
+    // v10 (검수용): 가로모드 · 회전 안내 · 게임지 · 깃발
+    v10: function () {
+      var bar = function (sel) {
+        var el = document.querySelector(sel); if (!el) return null;
+        var r = el.getBoundingClientRect(), cs = getComputedStyle(el);
+        return { w: Math.round(r.width * 10) / 10, h: Math.round(r.height * 10) / 10, left: Math.round(r.left), top: Math.round(r.top), right: Math.round(r.right), bottom: Math.round(r.bottom), bg: cs.backgroundColor, bgImage: cs.backgroundImage, wPct: el.style.width, opacity: cs.opacity, display: cs.display };
+      };
+      var fl = huntFlagGroup ? huntFlagGroup.position : null;
+      return {
+        land: app.classList.contains('land'), fov: camera.fov, vw: window.innerWidth, vh: window.innerHeight,
+        appW: Math.round(app.getBoundingClientRect().width), appH: Math.round(app.getBoundingClientRect().height),
+        rotateShown: !!(rotateGuardEl && !rotateGuardEl.hidden && rotateGuardEl.classList.contains('show')),
+        portraitOk: portraitOk,
+        hudTop: bar('#hud-top'), hpBar: bar('.stats .bar.hp'), hpFill: bar('#hp-fill'), fireRow: bar('#fire-row'), fireBar: bar('#fire-row .bar.fire'), fireFill: bar('#fire-fill'),
+        enemyBar: bar('#rt-enemy .bar.enemy-hp'), enemyFill: bar('#rt-enemy-fill'),
+        flag: fl ? { x: fl.x, z: fl.z } : null,
+        landActionsHidden: landActionsEl ? landActionsEl.hidden : null
+      };
+    },
+    project: function (x, y, z) {
+      var w = stageEl.clientWidth || window.innerWidth, h = stageEl.clientHeight || window.innerHeight;
+      var p = projectToStage(new THREE.Vector3(x, y === undefined ? 1 : y, z));
+      return { x: Math.round(p.x / w * 100) / 100, y: Math.round(p.y / h * 100) / 100 };
+    },
+    setPortraitContinue: function (on) { portraitOk = !!on; store.set('tp.portraitOk', portraitOk ? '1' : '0'); updateRotateGuard(); return portraitOk; },
     // 검수용: 들쉐/안전링을 시간 흘리며 돌린다(헤드리스 2fps에서도 빠르게)
     critterStep: function (sec) {
       var step = 1 / 30, n = Math.max(1, Math.round((sec || step) / step));

@@ -11,6 +11,11 @@ window.TP25D = (function () {
   function boot() {
     if (booted) return;
     booted = true;
+    // v10: 2.5D 폴백에서도 세로 회전 안내의「세로로 계속 보기」가 닫히게
+    try {
+      var rg = document.getElementById('rotate-guard'), rbtn = document.getElementById('btn-portrait-continue');
+      if (rg && rbtn) rbtn.addEventListener('click', function () { try { localStorage.setItem('tp.portraitOk', '1'); } catch (e) {} rg.classList.remove('show'); rg.hidden = true; });
+    } catch (e) {}
     run();
   }
 

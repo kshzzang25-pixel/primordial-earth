@@ -4,6 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#131b27">
+<meta name="color-scheme" content="dark">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.json">
 <title>프라이멀 어스</title>
 <style>
 /* ─────────────────────────────────────────────────────────────
@@ -880,6 +885,129 @@ button:focus-visible{outline:2px solid var(--amber);outline-offset:2px;}
 @media (prefers-reduced-motion:reduce){
   .node-tag .bubble,.flame-dot,.big-btn.craft .badge,.intent.charge{animation:none;}
 }
+
+/* ─────────────────────────────────────────────────────────────
+   v10: 모바일 가로모드(양손 조작) · 초슬림 상단 HUD · 회전 안내 · 게이지 가시성
+   — #app.rt.land 는 app.js resize() 가 가로 화면(width > height)일 때 붙인다.
+   — 세로(portrait)로 「계속 보기」하면 v9 세로 배치가 그대로 남는다.
+   ───────────────────────────────────────────────────────────── */
+/* ① 폰 브라우저의 자동 다크모드(Android Chrome 다크 테마 강제)에서도 체력·불씨 게이지가 선명하게 */
+:root{color-scheme:only dark;}
+html{background:#0a0f18;}
+body,#hud-top,#hud-bottom,.stats,.fire-row,.res-chip,.bar,.bar > i,.rt-enemy,.rt-enemy .bar,.rt-enemy .bar > i{forced-color-adjust:none;-webkit-print-color-adjust:exact;color-adjust:exact;}
+.bar{background:#04070d;border-color:rgba(255,255,255,.16);}
+.bar > i{background-color:#ff8459;background-image:linear-gradient(90deg,#ff6a52,#ff9c68);box-shadow:inset 0 1px 0 rgba(255,255,255,.32);}
+.bar.fire > i{background-color:#ffb347;background-image:linear-gradient(90deg,#ff7a1e,#ffd270);box-shadow:inset 0 1px 0 rgba(255,255,255,.34), 0 0 6px rgba(255,160,60,.45);}
+
+/* ② 가로모드 — 폰 화면을 꽉 채운다 */
+#app.rt.land{max-width:none;}
+#app.rt.land #hud-top{
+  display:grid;grid-template-columns:auto minmax(0,1fr) auto;
+  grid-template-areas:"brand stats btns" "fire fire res";
+  align-items:center;gap:3px 8px;
+  padding:calc(var(--safe-t) + 4px) max(8px, env(safe-area-inset-right, 0px)) 6px max(8px, env(safe-area-inset-left, 0px));
+  background:linear-gradient(to bottom, rgba(7,11,19,.86) 0%, rgba(7,11,19,.46) 68%, rgba(7,11,19,0) 100%);
+}
+#app.rt.land .top-row{display:contents;}
+#app.rt.land .brand{grid-area:brand;gap:4px;}
+#app.rt.land .brand h1{font-size:15px;line-height:1.1;}
+#app.rt.land .brand .sub{display:none;}
+#app.rt.land .brand .flame-dot{width:8px;height:8px;}
+#app.rt.land .mode-badge{font-size:8.5px;padding:0 4px;}
+#app.rt.land #btn-hud-toggle{display:none;}
+#app.rt.land .top-btns{grid-area:btns;gap:3px;}
+#app.rt.land .top-btns .icon-btn{width:30px;height:30px;border-radius:9px;font-size:14px;opacity:.78;background:rgba(36,26,18,.68);box-shadow:0 1px 0 #120b06;}
+#app.rt.land .stats{grid-area:stats;margin-top:0;gap:4px;min-width:0;}
+#app.rt.land .stats .bar.hp{min-width:36px;height:11px;}
+#app.rt.land .stats .stat-ico{font-size:12px;}
+#app.rt.land .wx-badge{padding:1px 5px;font-size:10px;}
+#app.rt.land .hp-word{font-size:11px;}
+#app.rt.land .sep,#app.rt.land .bag-word{display:none;}
+#app.rt.land .fire-row{grid-area:fire;margin-top:0;padding:1px 6px;min-width:0;border-radius:10px;}
+#app.rt.land .fire-row .fire-ico{font-size:12px;}
+#app.rt.land .bar.fire{height:11px;min-width:40px;}
+#app.rt.land .fire-num{font-size:11.5px;}
+#app.rt.land .fire-time{font-size:10.5px;overflow:hidden;text-overflow:ellipsis;max-width:34vw;}
+#app.rt.land .res-row{grid-area:res;margin-top:0;flex-wrap:wrap;justify-content:flex-end;gap:2px;}
+#app.rt.land .res-chip{flex:0 0 auto;padding:1px 4px;gap:2px;background:rgba(26,19,13,.6);border-color:rgba(255,196,120,.18);}
+#app.rt.land .res-chip .nm{display:none;}
+#app.rt.land .res-chip .ico{font-size:11px;}
+#app.rt.land .res-chip b{font-size:11px;}
+#app.rt.land .goal,#app.rt.land .id-row{display:none;}
+#app.rt.land .status-row{position:absolute;left:50%;top:100%;transform:translateX(-50%);margin-top:2px;flex-wrap:nowrap;pointer-events:none;}
+#app.rt.land .status-row .status-badge{font-size:10px;padding:1px 7px;}
+
+/* ③ 가로모드 — 좌하단 조이스틱 + 바로 옆 웅크리기 */
+#app.rt.land .joy-zone{left:max(12px, env(safe-area-inset-left, 0px));bottom:calc(var(--safe-b) + 10px);width:104px;height:104px;opacity:.86;}
+#app.rt.land .joy-zone::before{width:62px;height:62px;margin:-31px 0 0 -31px;}
+#app.rt.land .joy-zone .joy-knob{width:44px;height:44px;margin:-22px 0 0 -22px;}
+#app.rt.land .joy-zone .joy-hint{display:none;}
+#app.rt.land .crouch-btn,#app.rt.land.in-battle .crouch-btn{left:calc(max(12px, env(safe-area-inset-left, 0px)) + 110px);bottom:calc(var(--safe-b) + 12px);min-width:52px;height:48px;padding:0 5px;font-size:9.5px;opacity:.62;}
+#app.rt.land.in-battle .crouch-btn{opacity:.78;}
+#app.rt.land .crouch-btn .c-ico{font-size:16px;}
+
+/* ④ 가로모드 — 평시 우하단(오른손 엄지): 사냥 · 제작 · 채집 */
+.land-actions{position:absolute;right:max(12px, env(safe-area-inset-right, 0px));bottom:calc(var(--safe-b) + 10px);z-index:22;width:0;height:0;pointer-events:none;}
+.land-btn{position:absolute;pointer-events:auto;width:62px;height:62px;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0;padding:0;
+  font-family:Jua,Pretendard,sans-serif;font-size:11px;line-height:1;color:#fff2de;
+  background:radial-gradient(circle at 50% 34%, rgba(88,64,40,.86), rgba(38,26,15,.82) 84%);
+  border:1.5px solid rgba(255,200,130,.5);box-shadow:0 3px 0 rgba(21,13,7,.75), 0 5px 12px rgba(0,0,0,.32);}
+.land-btn .lb-ico{font-size:20px;line-height:1;}
+.land-btn .lb-lbl{font-size:11px;font-weight:700;color:#ffe9cc;margin-top:1px;}
+.land-btn:active{transform:translateY(2px);}
+#land-hunt{right:0;bottom:0;width:68px;height:68px;background:radial-gradient(circle at 50% 34%, rgba(255,164,69,.95), rgba(226,116,28,.9) 84%);border-color:rgba(255,226,175,.72);box-shadow:0 3px 0 rgba(138,63,8,.85), 0 6px 16px rgba(255,140,40,.26);}
+#land-hunt .lb-lbl{color:#2a1204;font-size:12px;}
+#land-craft{right:74px;bottom:2px;}
+#land-craft .badge{position:absolute;top:-3px;right:-2px;min-width:18px;height:18px;border-radius:999px;display:flex;align-items:center;justify-content:center;padding:0 4px;font-family:Pretendard,sans-serif;font-size:11px;font-weight:800;color:#2a1405;background:var(--amber);box-shadow:0 0 0 2px rgba(255,170,70,.25);}
+/* 평시 가까운 대상「채집」 큰 단추 — 가로에서는 오른손 엄지 자리(사냥 버튼 위)로 옮긴다 */
+#app.rt.land .interact-btn{right:max(12px, env(safe-area-inset-right, 0px));bottom:calc(var(--safe-b) + 86px);min-width:62px;width:62px;height:62px;padding:0;border-radius:50%;font-size:12px;}
+#app.rt.land .interact-btn .i-ico{font-size:20px;}
+
+/* ⑤ 가로모드 — 하단 footer 는 다음 할 일 한 줄만( 중앙 ), 나머지는 양손 버튼으로 */
+#app.rt.land #hud-bottom{position:absolute;left:0;right:0;bottom:0;z-index:20;padding:0 0 calc(var(--safe-b) + 4px);background:none;}
+#app.rt.land #hud-bottom .actions,#app.rt.land #hud-bottom .hint-line,#app.rt.land #hud-bottom .food-row{display:none;}
+#app.rt.land #next-step{max-width:46vw;margin:0 auto;padding:3px 10px;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+#app.rt.land #gather{max-width:42vw;margin:0 auto 2px;}
+#app.rt.land #gather-label{font-size:11px;margin-bottom:2px;}
+#app.rt.land .toast{top:auto;bottom:calc(var(--safe-b) + 44px);font-size:12.5px;padding:6px 14px;max-width:70%;}
+
+/* ⑥ 가로모드 — 전투 HUD: 적 바는 가로 중앙 상단 슬림, 액션은 오른손 엄지 부채꼴 */
+#app.rt.land .rt-enemy{left:50%;right:auto;transform:translateX(-50%);top:calc(var(--band-t, 62px) + 2px);width:min(44vw, 420px);padding:1px 8px;border-radius:10px;gap:5px;background:rgba(26,18,12,.72);box-shadow:0 2px 10px rgba(0,0,0,.3);}
+#app.rt.land .rt-enemy b{font-size:13px;}
+#app.rt.land .rt-enemy .bar.enemy-hp{height:9px;}
+#app.rt.land .rt-enemy .num{font-size:11px;}
+#app.rt.land .rt-state{font-size:10px;padding:1px 6px;}
+#app.rt.land .rt-actions{width:254px;height:178px;right:max(6px, env(safe-area-inset-right, 0px));bottom:calc(var(--safe-b) + 4px);}
+#app.rt.land #rt-attack{right:6px;bottom:6px;width:78px;height:78px;}
+#app.rt.land #rt-attack .rt-ico{font-size:26px;}
+#app.rt.land #rt-attack .rt-lbl{font-size:12.5px;}
+#app.rt.land #rt-roll{right:90px;bottom:4px;width:62px;height:62px;}
+#app.rt.land #rt-roll .rt-ico{font-size:21px;}
+#app.rt.land #rt-roll .rt-lbl{font-size:11px;}
+#app.rt.land #rt-skill1{right:94px;bottom:72px;width:54px;height:54px;}
+#app.rt.land #rt-skill2{right:18px;bottom:90px;width:54px;height:54px;}
+#app.rt.land #rt-defend{right:156px;bottom:78px;width:50px;height:50px;}
+#app.rt.land #rt-eat{right:188px;bottom:14px;width:44px;height:44px;}
+#app.rt.land #rt-flee{right:204px;bottom:130px;width:44px;height:44px;}
+#app.rt.land .rt-trait{right:6px;bottom:182px;font-size:10px;}
+#app.rt.land .rt-toast{left:50%;bottom:calc(var(--safe-b) + 8px);max-width:40%;font-size:11.5px;padding:4px 12px;}
+#app.rt.land .rt-result-card{max-width:430px;padding:12px 16px 10px;}
+#app.rt.land .rt-result-card .res-head{font-size:19px;}
+#app.rt.land .rt-result-card .btn{margin-top:8px;min-height:40px;}
+#app.rt.land .rt-alert .rt-alert-in{font-size:12px;padding:2px 8px;}
+
+/* ⑦ 세로 회전 안내 오버레이 */
+.rotate-guard{position:absolute;inset:0;z-index:120;display:none;flex-direction:column;align-items:center;justify-content:center;gap:7px;padding:30px 22px;text-align:center;color:#ffeeda;
+  background:radial-gradient(ellipse at 50% 28%, #1b2636 0%, #0c131d 68%, #070b11 100%);}
+.rotate-guard.show{display:flex;}
+.rotate-guard .rg-ico{font-size:54px;line-height:1;animation:rgTilt 1.5s ease-in-out infinite alternate;}
+@keyframes rgTilt{from{transform:rotate(-14deg)}to{transform:rotate(78deg)}}
+.rotate-guard b{font-family:Jua,Pretendard,sans-serif;font-size:23px;font-weight:400;color:#fff3e2;}
+.rotate-guard p{margin:0;font-size:13px;line-height:1.45;color:rgba(255,238,216,.72);word-break:keep-all;max-width:300px;}
+.rotate-guard .rg-sub{font-size:11.5px;color:rgba(255,238,216,.46);}
+.rotate-guard button{margin-top:12px;min-height:44px;padding:0 18px;border-radius:999px;font-size:13px;font-weight:700;color:#ffe8c9;background:rgba(36,26,18,.86);border:1px solid var(--line);}
+.rotate-guard button:active{transform:translateY(1px);}
+@media (prefers-reduced-motion:reduce){.rotate-guard .rg-ico{animation:none;}}
 </style>
 </head>
 <body>
@@ -1278,6 +1406,21 @@ button:focus-visible{outline:2px solid var(--amber);outline-offset:2px;}
         <button id="btn-reset-yes" class="btn danger">처음부터 다시</button>
       </div>
     </section>
+  </div>
+
+  <!-- v10: 가로모드 평시 오른손 엄지 버튼(사냥 · 제작) -->
+  <div id="land-actions" class="land-actions" hidden>
+    <button id="land-hunt" class="land-btn hunt" type="button" aria-label="사냥하러 가기"><span class="lb-ico" aria-hidden="true">⚔️</span><span class="lb-lbl">사냥</span></button>
+    <button id="land-craft" class="land-btn craft" type="button" aria-label="제작"><span class="lb-ico" aria-hidden="true">🔨</span><span class="lb-lbl">제작</span><span id="land-craft-badge" class="badge" hidden>!</span></button>
+  </div>
+
+  <!-- v10: 세로로 열었을 때 가로 회전 안내(강제 차단 아님 — 계속 보기 가능) -->
+  <div id="rotate-guard" class="rotate-guard" role="dialog" aria-modal="false" aria-label="가로로 돌려 주세요" hidden>
+    <div class="rg-ico" aria-hidden="true">📱</div>
+    <b>폰을 가로로 돌려 주세요</b>
+    <p>양손으로 잡으면 왼손은 이동, 오른손은 공격·구르기 — 시야가 훨씬 넓어집니다.</p>
+    <p class="rg-sub">가로 화면에 맞춰 만든 모험입니다</p>
+    <button id="btn-portrait-continue" type="button">세로로 계속 보기</button>
   </div>
 
   <!-- v8: 실시간 전투 HUD (3D 본선) — 화면을 가리지 않는 슬림 적 바 · 우하단 액션 · 스킬 쿨타임 링 -->
