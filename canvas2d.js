@@ -113,10 +113,10 @@ window.TP25D = (function () {
     }
     function weatherHint() {
       var w = C.weatherOf(state);
-      if (w.id === 'dusk') return '바람이 분다 — 불씨가 조금 빨리 준다';
-      if (w.id === 'night') return '추위 — 불씨가 빨리 준다';
-      if (w.id === 'rain') return '비 — 불씨가 빨리 준다 · 샘물 채집이 빠르다';
-      return '불씨가 천천히 준다';
+      if (w.id === 'dusk') return '바람이 분다 — 불씨가 조금 빨리 탄다';
+      if (w.id === 'night') return '추위 — 불씨가 빨리 탄다';
+      if (w.id === 'rain') return '비 — 불씨가 빨리 탄다 · 샘물 채집이 빠르다';
+      return '불씨가 천천히 탄다';
     }
 
     function renderFire() {
@@ -140,7 +140,8 @@ window.TP25D = (function () {
         $('#fire-time').textContent = state.flame > 0 ? '🔥 새 불꽃 있음' : '꺼짐';
       } else {
         $('#fire-text').textContent = '불씨 ' + pct + '%' + (stocked ? ' · 비축' : '');
-        $('#fire-time').textContent = '약 ' + fmtTime(C.fireRemainingSec(state)) + ' 남음';
+        // v12: 불씨가 넉넉하면 기존 시간 자리에 짧게 안정감을 주는 한 마디를 붙인다
+        $('#fire-time').textContent = '약 ' + fmtTime(C.fireRemainingSec(state)) + ' 남음' + (f >= D.fire.steadyAt ? ' · 넉넉' : '');
       }
       app.classList.toggle('fire-low', low);
       app.classList.toggle('fire-out', out);
@@ -156,7 +157,7 @@ window.TP25D = (function () {
       if (!woodDone) {
         var lineF;
         if (state.fire <= 0) lineF = state.flame > 0 ? '모닥불을 탭해 새 불꽃으로 다시 피우자' : '불이 꺼졌다 — 채집으로 새 불꽃을 찾아오자';
-        else lineF = C.available(state, 'wood') > 0 ? '모닥불을 탭해 장작 넣기 (최대 200% 비축)' : '잔가지를 모아 모닥불에 장작을 넣자';
+        else lineF = C.available(state, 'wood') > 0 ? '모닥불을 탭해 장작 넣어 주기 (최대 200% 비축)' : '잔가지를 모아 모닥불에 장작을 넣어 주자';
         return { key: 'fire', done: false, line: lineF, goal: '미션 1 · 불 지키기 — ' + lineF };
       }
       if (!state.axeEquipped && !C.canCraftAxe(state)) {
@@ -649,7 +650,7 @@ window.TP25D = (function () {
         $('#fire-modal-time').textContent = state.flame > 0 ? '🔥 새 불꽃 보유 — 다시 피울 수 있다' : '채집으로 새 불꽃을 찾아오자 (속도 1.8배 느림)';
       } else {
         $('#fire-modal-state').textContent = '불씨 ' + Math.round(f) + '%' + (stocked ? ' · 장작 비축' : '');
-        $('#fire-modal-time').textContent = '약 ' + fmtTime(C.fireRemainingSec(state)) + ' 남음 (최대 5분)' + (state.fuelGuardSec > 0 && C.weatherOf(state).wind ? ' · 비·바람 저항' : '');
+        $('#fire-modal-time').textContent = '약 ' + fmtTime(C.fireRemainingSec(state)) + ' 남음 (최대 20분)' + (f >= D.fire.steadyAt ? ' · 불씨가 넉넉하다' : '') + (state.fuelGuardSec > 0 && C.weatherOf(state).wind ? ' · 비·바람 저항' : '');
       }
       $('#fire-modal-ico').style.opacity = out || !state.opened ? 0.35 : 1;
 
@@ -667,7 +668,7 @@ window.TP25D = (function () {
       } else {
         relightBtn.hidden = true;
         var sub;
-        if (f >= overMax) sub = '최대 비축이다 (5분)';
+        if (f >= overMax) sub = '최대 비축이다 (20분)';
         else if (!best) sub = '넣을 장작이 없다 — 잔가지를 모으자';
         else {
           var bi = C.firewoodOf(best);
@@ -716,7 +717,7 @@ window.TP25D = (function () {
       if (!r.ok) {
         if (r.reason === 'out') toast('💨 불이 꺼졌다 — 채집으로 새 불꽃을 찾아오자');
         else if (r.reason === 'no-wood') toast(kind ? ('🪵 ' + D.resNames[kind] + '이(가) 없다') : '🪵 장작으로 넣을 재료가 없다 — 잔가지부터 모으자');
-        else if (r.reason === 'full') toast('🔥 장작이 가득 비축됐다 (최대 5분)');
+        else if (r.reason === 'full') toast('🔥 장작이 가득 비축됐다 (최대 20분)');
         return;
       }
       fireBurst = 1;
@@ -2345,7 +2346,7 @@ window.TP25D = (function () {
       toast('🔥 모닥불에 불이 붙었다 — 거점이 열렸다!', 2400);
       saveState(); renderHud();
       var seq0 = toastSeq;   // v9: 3초 뒤 안내가 그 사이 다른 토스트(종족 변경 등)를 덮지 않게
-      setTimeout(function () { if (toastSeq === seq0) toast('불씨는 계속 줄어든다 — 모닥불을 탭해 장작을 넣자', 2600); }, 3000);
+      setTimeout(function () { if (toastSeq === seq0) toast('불씨가 타오르기 시작했다 — 한동안 든든히 타오르니 천천히 둘러보자', 2600); }, 3000);
     }
 
     // ───────────────────────── 채집 ─────────────────────────
@@ -2549,7 +2550,7 @@ window.TP25D = (function () {
       if (battle.b.kind === 'boar') addLog('system', '묵직한 들이받기와 큰 돌진! — 돌진이 예고되면 방어로 받아쳐 휘청하게 만들자.');
       if (!state.axeEquipped) addLog('system', '맨손으로는 ' + E.name + '을(를) 쓰러뜨리기 어렵다 — 돌도끼가 있으면 훨씬 수월하다.');
       else if (!C.axeUsable(state)) addLog('system', '돌도끼가 부러진 채다 — 맨손으로 싸워야 한다.');
-      if (state.fire <= D.fire.lowAt) addLog('system', state.fire <= 0 ? '모닥불이 꺼져 있다…' : '불씨가 약해지고 있다…');
+      if (state.fire <= D.fire.lowAt) addLog('system', state.fire <= 0 ? '모닥불이 꺼져 있다…' : '불씨가 잦아들고 있다…');
       renderBattle();
       setActsEnabled(true);
     }
@@ -2718,9 +2719,10 @@ window.TP25D = (function () {
     function renderEncounter() {
       var best = C.bestFood(state);
       $('#encounter-title').textContent = '🐇 들토끼가 다가온다…';
-      var pctLost = Math.min(state.fire, C.fireDecayPerSec(state) * D.crawl.playDeadSec);
+      // v12: 유예 배율을 반영해 실제 줄어들 양을 미리 보여 준다(유예 중이면 0%)
+      var pctLost = Math.min(state.fire, C.fireDecayPerSec(state) * D.crawl.playDeadSec * C.warmupFactor(state));
       $('#encounter-text').innerHTML = state.crawling
-        ? '탈진한 몸으로는 싸울 수 없다. 숨을 참고 <b>죽은 척</b>하면 지나갈지도 모른다.<br><small>죽은 척하는 동안 ' + D.crawl.playDeadSec + '초가 흐르고 불씨도 그만큼 줄어든다.</small>'
+        ? '탈진한 몸으로는 싸울 수 없다. 숨을 참고 <b>죽은 척</b>하면 지나갈지도 모른다.<br><small>죽은 척하는 동안 ' + D.crawl.playDeadSec + '초가 흐르고 불씨도 그만큼 탄다.</small>'
         : '들토끼와 마주쳤다.';
       $('#btn-playdead').hidden = !state.crawling;
       $('#playdead-sub').textContent = '숨을 참는다 · 약 ' + D.crawl.playDeadSec + '초 · 불씨 −' + Math.round(pctLost) + '%';

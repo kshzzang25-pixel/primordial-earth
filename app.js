@@ -128,24 +128,25 @@
     WX_KEYS.forEach(function (k) { app.classList.toggle('wx-' + k, k === id); });
   }
   function weatherHint() {
+    // v12: 불을 다그치기보다 돌보는 어조 — 날씨 배율 정보는 그대로 '더 빨리/천천히 탄다'로 전한다
     var w = C.weatherOf(state);
-    if (w.id === 'dusk') return '바람이 분다 — 불씨가 조금 빨리 준다';
+    if (w.id === 'dusk') return '바람이 분다 — 불씨가 조금 빨리 탄다';
     if (w.id === 'night') {
-      if (state.climate === 'desert') return '한파 — 불씨가 빨리 준다';
-      if (state.climate === 'snow') return '혹한 — 불씨가 빨리 준다';
-      if (state.climate === 'wetland') return '습한 냉기 — 불씨가 조금 빨리 준다';
-      return '추위 — 불씨가 빨리 준다';
+      if (state.climate === 'desert') return '한파 — 불씨가 빨리 탄다';
+      if (state.climate === 'snow') return '혹한 — 불씨가 빨리 탄다';
+      if (state.climate === 'wetland') return '습한 냉기 — 불씨가 조금 빨리 탄다';
+      return '추위 — 불씨가 빨리 탄다';
     }
     if (w.id === 'rain') {
-      if (state.climate === 'desert') return '모래바람 — 불씨가 빨리 준다';
-      if (state.climate === 'snow') return '눈보라 — 불씨가 빨리 준다';
-      if (state.climate === 'wetland') return '폭우 — 물이 불어난다 · 불씨가 빨리 준다';
-      return '비 — 불씨가 빨리 준다 · 샘물 채집이 빠르다';
+      if (state.climate === 'desert') return '모래바람 — 불씨가 빨리 탄다';
+      if (state.climate === 'snow') return '눈보라 — 불씨가 빨리 탄다';
+      if (state.climate === 'wetland') return '폭우 — 물이 불어난다 · 불씨가 빨리 탄다';
+      return '비 — 불씨가 빨리 탄다 · 샘물 채집이 빠르다';
     }
     if (state.climate === 'desert') return '폭염 — 물 관리가 중요하다';
     if (state.climate === 'wetland') return '무더위 — 덥고 습하다';
-    if (state.climate === 'snow') return '눈부심 — 불씨가 조금 빨리 준다';
-    return '불씨가 천천히 준다';
+    if (state.climate === 'snow') return '눈부심 — 불씨가 조금 빨리 탄다';
+    return '불씨가 천천히 탄다';
   }
 
   function renderFire() {
@@ -168,7 +169,8 @@
       $('#fire-time').textContent = state.flame > 0 ? '🔥 새 불꽃 있음' : '꺼짐';
     } else {
       $('#fire-text').textContent = '불씨 ' + pct + '%' + (stocked ? ' · 비축' : '');
-      $('#fire-time').textContent = '약 ' + fmtTime(C.fireRemainingSec(state)) + ' 남음';
+      // v12: 불씨가 넉넉하면 기존 시간 자리에 짧게 안정감을 주는 한 마디를 붙인다
+      $('#fire-time').textContent = '약 ' + fmtTime(C.fireRemainingSec(state)) + ' 남음' + (f >= D.fire.steadyAt ? ' · 넉넉' : '');
     }
     app.classList.toggle('fire-low', low);
     app.classList.toggle('fire-out', out);
@@ -184,7 +186,7 @@
     if (!woodDone) {
       var lineF;
       if (state.fire <= 0) lineF = state.flame > 0 ? '모닥불을 탭해 새 불꽃으로 다시 피우자' : '불이 꺼졌다 — 채집으로 새 불꽃을 찾아오자';
-      else lineF = C.available(state, 'wood') > 0 ? '모닥불을 탭해 장작 넣기 (최대 200% 비축)' : '잔가지를 모아 모닥불에 장작을 넣자';
+      else lineF = C.available(state, 'wood') > 0 ? '모닥불을 탭해 장작 넣어 주기 (최대 200% 비축)' : '잔가지를 모아 모닥불에 장작을 넣어 주자';
       return { key: 'fire', done: false, line: lineF, goal: '미션 1 · 불 지키기 — ' + lineF };
     }
     if (!state.axeEquipped && !C.canCraftAxe(state)) {
@@ -714,7 +716,7 @@
       $('#fire-modal-time').textContent = state.flame > 0 ? '🔥 새 불꽃 보유 — 다시 피울 수 있다' : '채집으로 새 불꽃을 찾아오자 (속도 1.8배 느림)';
     } else {
       $('#fire-modal-state').textContent = '불씨 ' + Math.round(f) + '%' + (stocked ? ' · 장작 비축' : '');
-      $('#fire-modal-time').textContent = '약 ' + fmtTime(C.fireRemainingSec(state)) + ' 남음 (최대 5분)' + (state.fuelGuardSec > 0 && C.weatherOf(state).wind ? ' · 비·바람 저항' : '');
+      $('#fire-modal-time').textContent = '약 ' + fmtTime(C.fireRemainingSec(state)) + ' 남음 (최대 20분)' + (f >= D.fire.steadyAt ? ' · 불씨가 넉넉하다' : '') + (state.fuelGuardSec > 0 && C.weatherOf(state).wind ? ' · 비·바람 저항' : '');
     }
     $('#fire-modal-ico').style.opacity = out || !state.opened ? 0.35 : 1;
 
@@ -732,7 +734,7 @@
     } else {
       relightBtn.hidden = true;
       var sub;
-      if (f >= overMax) sub = '최대 비축이다 (5분)';
+      if (f >= overMax) sub = '최대 비축이다 (20분)';
       else if (!best) sub = '넣을 장작이 없다 — 잔가지를 모으자';
       else {
         var bi = C.firewoodOf(best);
@@ -780,7 +782,7 @@
     if (!r.ok) {
       if (r.reason === 'out') toast('💨 불이 꺼졌다 — 채집으로 새 불꽃을 찾아오자');
       else if (r.reason === 'no-wood') toast(kind ? ('🪵 ' + D.resNames[kind] + '이(가) 없다') : '🪵 장작으로 넣을 재료가 없다 — 잔가지부터 모으자');
-      else if (r.reason === 'full') toast('🔥 장작이 가득 비축됐다 (최대 5분)');
+      else if (r.reason === 'full') toast('🔥 장작이 가득 비축됐다 (최대 20분)');
       return;
     }
     fireBurst = 1;
@@ -2588,7 +2590,7 @@
     var clCrit = C.climateOf(state).critters || [];
     var cSmall = clCrit[0] || { name: '들쥐', icon: '🐭' }, cMid = clCrit[1] || { name: '들토끼', icon: '🐇' };
     if (on && stage !== critterState.lastHint) {
-      if (stage === 2) toast(cSmall.icon + ' 불빛이 줄자 ' + cSmall.name + '들이 어둠에서 슬쓸 기어 나온다… 불씨를 살리자', 2800);
+      if (stage === 2) toast(cSmall.icon + ' 불빛이 줄자 ' + cSmall.name + '들이 어둠에서 슬쓸 기어 나온다… 불씨를 다시 키워 주자', 2800);
       else if (stage === 3) toast('🐭🐇 불이 꺼졌다 — ' + cSmall.name + '에 이어 ' + cMid.name + '도 거점으로 다가온다', 3000);
       critterState.lastHint = stage;
     }
@@ -4291,7 +4293,7 @@
     toast('🔥 모닥불에 불이 붙었다 — 거점이 열렸다!', 2400);
     saveState(); renderHud();
     var seq0 = toastSeq;   // v9: 3초 뒤 안내가 그 사이 다른 토스트(종족 변경 등)를 덮지 않게
-    setTimeout(function () { if (toastSeq === seq0) toast('불씨는 계속 줄어든다 — 모닥불을 탭해 장작을 넣자', 2600); }, 3000);
+    setTimeout(function () { if (toastSeq === seq0) toast('불씨가 타오르기 시작했다 — 한동안 든든히 타오르니 천천히 둘러보자', 2600); }, 3000);
   }
 
   // ───────────────────────── 채집 ─────────────────────────
@@ -5613,9 +5615,10 @@
   function renderEncounter() {
     var best = C.bestFood(state);
     $('#encounter-title').textContent = '🐇 들토끼가 다가온다…';
-    var pctLost = Math.min(state.fire, C.fireDecayPerSec(state) * D.crawl.playDeadSec);
+    // v12: 유예 배율을 반영해 실제 줄어들 양을 미리 보여 준다(유예 중이면 0%)
+    var pctLost = Math.min(state.fire, C.fireDecayPerSec(state) * D.crawl.playDeadSec * C.warmupFactor(state));
     $('#encounter-text').innerHTML = state.crawling
-      ? '탈진한 몸으로는 싸울 수 없다. 숨을 참고 <b>죽은 척</b>하면 지나갈지도 모른다.<br><small>죽은 척하는 동안 ' + D.crawl.playDeadSec + '초가 흐르고 불씨도 그만큼 줄어든다.</small>'
+      ? '탈진한 몸으로는 싸울 수 없다. 숨을 참고 <b>죽은 척</b>하면 지나갈지도 모른다.<br><small>죽은 척하는 동안 ' + D.crawl.playDeadSec + '초가 흐르고 불씨도 그만큼 탄다.</small>'
       : '들토끼와 마주쳤다.';
     $('#btn-playdead').hidden = !state.crawling;
     $('#playdead-sub').textContent = '숨을 참는다 · 약 ' + D.crawl.playDeadSec + '초 · 불씨 −' + Math.round(pctLost) + '%';
@@ -6428,7 +6431,7 @@
     var sea = C.seasonOf(state), cid = state.climate || 'meadow';
     var m = { spring: '봄이 왔다', summer: '여름이 왔다', autumn: '가을이 왔다', winter: '겨울이 왔다' };
     if (cid === 'meadow') return sea.icon + ' ' + (m[sea.id] || sea.name);
-    if (cid === 'wetland') return sea.id === 'rainy' ? '🌧️ 우기가 시작됐다 — 폭우와 불어난 물, 불씨를 지키자' : '🌤️ 건기가 시작됐다 — 물이 빠져 채집·탐험에 좋다';
+    if (cid === 'wetland') return sea.id === 'rainy' ? '🌧️ 우기가 시작됐다 — 폭우와 불어난 물, 불씨를 돌봐 주자' : '🌤️ 건기가 시작됐다 — 물이 빠져 채집·탐험에 좋다';
     if (cid === 'desert') return sea.id === 'heat' ? '🔥 혹서기가 시작됐다 — 낮 폭염, 물 관리가 중요하다' : '🌤️ 선선한 계절이 왔다 — 낮 더위가 한풀 꺾였다';
     return sea.id === 'winter' ? '❄️ 긴 겨울이 깊어진다 — 불씨와 체온을 챙기자' : '💧 해빙기가 왔다 — 얼음이 녹고 물이 드러난다';
   }
@@ -7186,6 +7189,19 @@
         regionBadge: (function () { var e = document.getElementById('region-badge'); return e ? e.textContent : ''; })(),
         regionBtnLabel: (function () { var e = document.getElementById('btn-region'); return e ? e.getAttribute('aria-label') : ''; })(),
         appClasses: app.className
+      };
+    },
+    // v12 (검수용): 불씨 유예(warmup) 상태 — 게이지·문구 확인
+    v12: function () {
+      var w = D.fire.warmup;
+      var elT = document.getElementById('fire-time'), elN = document.getElementById('fire-text'), elF = document.getElementById('fire-fill'), elM = document.getElementById('fire-modal-time'), elS = document.getElementById('next-step-text');
+      return {
+        fire: Math.round(state.fire * 100) / 100, fireAge: Math.round((state.fireAge || 0) * 100) / 100,
+        warmupFactor: Math.round(C.warmupFactor(state) * 1000) / 1000,
+        remainingSec: Math.round(C.fireRemainingSec(state) * 10) / 10,
+        decayPerSec: Math.round(D.fire.decayPerSec * 100000) / 100000, graceSec: w.graceSec, rampSec: w.rampSec, steadyAt: D.fire.steadyAt,
+        fireText: elN ? elN.textContent : '', fireTime: elT ? elT.textContent : '', fireFillW: elF ? elF.style.width : '',
+        fireModalTime: elM ? elM.textContent : '', nextStep: elS ? elS.textContent : ''
       };
     },
     gfxInfo: function () {

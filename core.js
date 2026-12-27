@@ -120,17 +120,24 @@
       berrybush: { key: 'berrybush', name: '열매 덤불', res: 'berry', icon: '🍓', yield: 2, seconds: 1.8, respawnMs: 35000 }
     },
 
-    // 불 지키기 (2026-12-25 마스터 지시, v0 초안): 불씨 게이지 100 → 2분 30초에 걸쳐 서서히 감소.
-    // 장작(나무 1개) = +40%. 채집·전투 중에도 계속 줄어든다. 꺼지면 HP 회복이 멈추고 어두워진다.
-    // v1 (2026-12-25 마스터 "시간이 금"): 장작을 비축해 최대 200%(5분)까지 오래 태운다.
+    // 불 지키기 (2026-12-25 마스터 지시, v0 초안): 불씨 게이지 100 → 서서히 감소.
+    // 장작(나무 1개) = +40%. 채집·전투 중에도 계속 탄다. 꺼지면 HP 회복이 멈추고 어두워진다.
+    // v1 (2026-12-25 마스터 "시간이 금"): 장작을 비축해 최대 200%(20분)까지 오래 태운다.
     // 꺼진 불은 장작만으로는 다시 피울 수 없고, 채집으로 찾은 '새 불꽃'으로만 다시 피운다.
+    // v12 (2026-12-28 마스터 "불씨가 너무 빨리 꺼진다 · 현실 방향 · 불을 유지하는 재미"):
+    //   · 기본 연소를 현실 감각으로 늘렸다 — 100% → 0% 600초(10분), 잔가지 1개(40%) ≈ 4분, 최대 200% = 20분.
+    //   · 불을 (다시) 피우면 처음 graceSec(30초) 동안은 거의 줄지 않고, 이어서 rampSec(90초) 동안
+    //     감소 속도가 0→1로 선형으로 빨라진다(유예 후 가속). 그 뒤에는 기존과 같은 속도로 탄다.
+    //     → 100%를 새로 피우면 유예 포함 약 675초(11분 15초) 버틴다. (유예가 끝난 뒤 100% = 600초)
     fire: {
       max: 100,
-      overMax: 200,           // v1: 장작 비축 상한 — 200% = 5분(300초)
-      decayPerSec: 100 / 150, // 100% → 0% 까지 150초 → 장작 한 개(40%)로 약 1분
+      overMax: 200,           // v1: 장작 비축 상한 — 200% = 20분(1200초)
+      decayPerSec: 100 / 600, // v12: 100% → 0% 까지 600초(10분) → 잔가지 한 개(40%)로 약 4분
+      warmup: { graceSec: 30, rampSec: 90 },  // v12: 피운 뒤 30초 유예 + 90초 선형 가속
       woodRestore: 40,
       relight: 50,            // v1: 꺼진 불은 '새 불꽃'(불꽃석 1)로만 다시 피운다 → 50%
       lowAt: 30,
+      steadyAt: 60,           // v12: 표시용 — 불씨가 넉넉하다고 말해 주는 선(60%). 규칙·페널티와 무관
       offlineFloor: 15,       // 앱을 닫아 둔 동안의 감소는 이 밑으로 내려가지 않는다(손실 최소)
       darkGatherSlow: 1.8     // v1: 불이 꺼진 동안 채집 소요 시간 1.8배
     },
@@ -305,7 +312,7 @@
       drywood: 'tp.res.drywood', resinwood: 'tp.res.resinwood',
       axe: 'tp.gear.axe', axeDura: 'tp.gear.axeDura', killsRabbit: 'tp.kills.rabbit',
       hp: 'tp.hp', stamina: 'tp.stamina', firstHunt: 'tp.flag.firstHunt',
-      fire: 'tp.fire', ember: 'tp.flag.ember', opened: 'tp.flag.opened',
+      fire: 'tp.fire', fireAge: 'tp.fireAge', ember: 'tp.flag.ember', opened: 'tp.flag.opened',
       flame: 'tp.flame', flameTries: 'tp.flameTries', crawling: 'tp.crawling',
       stash: 'tp.stash', weather: 'tp.weather', weatherT: 'tp.weatherT',
       fuelGuard: 'tp.fuelGuard', fuelGuardSec: 'tp.fuelGuardSec', savedAt: 'tp.savedAt',
@@ -339,6 +346,7 @@
       opened: false,   // 모닥불에 불이 붙어 거점이 열렸는가 (첫 장면 완료)
       ember: 0,        // 타는 나무에서 얻은 첫 불씨 (0 또는 1)
       fire: 0,         // 불씨 게이지 0~200 (v1: 100 초과는 장작 비축분)
+      fireAge: 0,      // v12: 불을 (다시) 피운 뒤 지난 초 — 유예(warmup) 계산용
       flame: 0,        // v1: 새 불꽃(불꽃석) 보유 수 — 꺼진 불을 다시 피우는 데 쓴다
       flameTries: 0,   // v1: 불 꺼짐 후 새 불꽃 탐색 횟수 (guarantee 회째 확정)
       crawling: false, // v1: HP 0 → 탈진(기어가기)
@@ -643,6 +651,25 @@
     return Math.max(0.5, 1 + extra);
   }
   function fireDecayPerSec(state) { return DATA.fire.decayPerSec * weatherDecayMult(state); }
+  // v12: 불씨 유예(warmup) — 방금 피운 불은 처음엔 거의 줄지 않고, 시간이 지나며 점점 빨리 탄다.
+  //   fireAge < graceSec → 0 · graceSec ~ graceSec+rampSec → 0→1 선형 · 그 뒤 → 1
+  function warmupFactor(state) {
+    var w = DATA.fire.warmup;
+    var age = state.fireAge || 0;
+    if (age < w.graceSec) return 0;
+    if (age < w.graceSec + w.rampSec) return (age - w.graceSec) / w.rampSec;
+    return 1;
+  }
+  // warmupFactor 를 0부터 age 까지 적분한 값(초). 큰 dt 한 번에도 유예 구간의 감소량을 정확히 계산한다.
+  function warmupIntegral(age) {
+    var w = DATA.fire.warmup;
+    if (!(age > w.graceSec)) return 0;
+    if (age < w.graceSec + w.rampSec) {
+      var x = age - w.graceSec;
+      return x * x / (2 * w.rampSec);
+    }
+    return w.rampSec / 2 + (age - (w.graceSec + w.rampSec));
+  }
   function tickWeather(state, dtSec) {
     if (!(dtSec > 0)) return false;
     state.weatherT = (state.weatherT || 0) + dtSec;
@@ -924,14 +951,20 @@
     state.ember = 0;
     state.opened = true;
     state.fire = DATA.fire.max;
+    state.fireAge = 0;   // v12: 첫 불 피우기 → 유예 시작
     return { ok: true };
   }
 
   // 시간이 지난 만큼 불씨 감소 (v2: 날씨 배율 + 좋은 장작의 비·바람 저항). 꺼지는 순간 out:true 를 한 번 돌려준다.
+  // v12: fireAge 를 먼저 옮기고, 그 구간의 유예 배율(warmupFactor 0~1)을 곱해 줄인다 — 큰 dt 도 면적을 정확히 적분.
   function tickFire(state, dtSec) {
     if (!state.opened || state.fire <= 0 || !(dtSec > 0)) return { out: false };
     var was = state.fire;
-    state.fire = Math.max(0, state.fire - fireDecayPerSec(state) * dtSec);
+    var age0 = state.fireAge || 0;
+    var age1 = age0 + dtSec;
+    state.fireAge = age1;
+    var warmSec = warmupIntegral(age1) - warmupIntegral(age0);
+    state.fire = Math.max(0, state.fire - fireDecayPerSec(state) * warmSec);
     if (state.fuelGuardSec > 0) {
       state.fuelGuardSec = Math.max(0, state.fuelGuardSec - dtSec);
       if (state.fuelGuardSec === 0) state.fuelGuard = 0;
@@ -945,8 +978,17 @@
     state.fire = Math.max(DATA.fire.offlineFloor, state.fire - DATA.fire.decayPerSec * elapsedSec);
   }
 
+  // v12: 예상 잔여 시간(초) — 지금 날씨 배율과 유예 곡선이 그대로 이어진다고 보고 계산한다.
+  //   유예(30초)+가속(90초) 구간이 남아 있으면 그만큼 더 오래 간다 → '약 N분 남음' 표시가 어긋나지 않는다.
   function fireRemainingSec(state) {
-    return state.opened && state.fire > 0 ? state.fire / fireDecayPerSec(state) : 0;
+    if (!state.opened || state.fire <= 0) return 0;
+    var d = fireDecayPerSec(state);
+    if (!(d > 0)) return 0;
+    var w = DATA.fire.warmup, g = w.graceSec, r = w.rampSec;
+    var age = state.fireAge || 0;
+    var need = warmupIntegral(age) + state.fire / d;   // 0에서 목표 시각까지의 유예 적분값
+    var until = need <= r / 2 ? g + Math.sqrt(2 * r * need) : g + r + (need - r / 2);
+    return Math.max(0, until - age);
   }
 
   function fireIsOut(state) {
@@ -962,8 +1004,9 @@
   }
   function firewoodOf(kind) { return DATA.firewood.items[kind] || null; }
 
-  // 장작 넣기 (v2): kind 를 고르지 않으면 가진 것 중 가장 좋은 장작. 불이 살아 있을 때만, 최대 200%(5분)까지 비축.
+  // 장작 넣기 (v2): kind 를 고르지 않으면 가진 것 중 가장 좋은 장작. 불이 살아 있을 때만, 최대 200%(20분)까지 비축.
   // 마른/송진 장작은 불씨를 더 크게 올리고 비·바람 저항 버프를 건다.
+  // v12: 장작 추가로는 fireAge 를 초기화하지 않는다 — 유예는 불을 (다시) 피울 때 한 번뿐.
   function addWoodToFire(state, kind) {
     if (!state.opened) return { ok: false, reason: 'not-lit' };
     if (state.fire <= 0) return { ok: false, reason: 'out' };
@@ -990,6 +1033,7 @@
     if (state.flame < 1) return { ok: false, reason: 'no-flame' };
     state.flame -= 1;
     state.fire = DATA.fire.relight;
+    state.fireAge = 0;   // v12: 꺼진 불을 다시 피우면 유예를 새로 받는다
     state.flameTries = 0;
     return { ok: true, fire: state.fire };
   }
@@ -1234,7 +1278,8 @@
     return out;
   }
 
-  // 지금 화면에 띄울 "다음 할 일" 한 줄 — 탈진/꺼진 불/약한 불이 언제나 먼저다.
+  // 지금 화면에 띄울 "다음 할 일" 한 줄 — 탈진/꺼진 불/잦아드는 불이 언제나 먼저다.
+  // v12: 불을 다그치기보다 돌보는 어조 — 불씨가 넉넉하면(steadyAt 이상) 그렇다고 말해 준다.
   function nextStep(state) {
     if (!state.opened) {
       if (state.ember < 1) return { key: 'ember', text: '👆 번개로 타오르는 나무 곁에서 첫 불씨를 얻자' };
@@ -1245,10 +1290,10 @@
       if (state.flame > 0) return { key: 'fire', text: '🔥 새 불꽃이 있다! 모닥불을 탭해 다시 피우자' };
       return { key: 'fire', text: '💨 불이 꺼졌다 — 채집으로 새 불꽃을 찾아오자 (속도 1.8배 느림)' };
     }
-    if (state.fire < DATA.fire.lowAt) return { key: 'fire', text: '🔥 불씨가 약해졌다! 모닥불을 탭해 장작을 넣자' };
+    if (state.fire < DATA.fire.lowAt) return { key: 'fire', text: '🔥 불씨가 잦아들고 있다 — 모닥불을 탭해 장작을 넣어 주자' };
     if (!state.axeEquipped) {
       if (canCraftAxe(state)) return { key: 'craft', text: '재료가 모였다! 🔨 제작을 눌러 돌도끼를 만들자' };
-      return { key: 'gather', text: '나무·바위·풀섶을 탭해 채집하자 — 불씨도 지켜야 한다' };
+      return { key: 'gather', text: '나무·바위·풀섶을 탭해 채집하자 — ' + (state.fire >= DATA.fire.steadyAt ? '불씨는 넉넉히 타고 있다' : '불씨도 틈틈이 돌봐 주자') };
     }
     if (!state.firstHuntDone) return { key: 'hunt', text: '돌도끼 완성! ⚔️ 사냥하러 가서 들토끼를 잡자' };
     // v3: 호칭 구간 → 깊은 숲길(야생 멧돼지) → 전진 거점
@@ -1284,6 +1329,7 @@
     o[K.opened] = s.opened ? '1' : '0';
     o[K.ember] = String(s.ember || 0);
     o[K.fire] = String(Math.round((s.fire || 0) * 10) / 10);
+    o[K.fireAge] = String(Math.round((s.fireAge || 0) * 10) / 10);
     o[K.flame] = String(s.flame || 0);
     o[K.flameTries] = String(s.flameTries || 0);
     o[K.crawling] = s.crawling ? '1' : '0';
@@ -1351,6 +1397,14 @@
     s.ember = s.opened ? 0 : (num(K.ember, 0) > 0 ? 1 : 0);
     var f = parseFloat(get(K.fire));
     s.fire = s.opened && isFinite(f) ? Math.min(DATA.fire.overMax, Math.max(0, f)) : 0;
+    // v12: 불을 피운 뒤 지난 초 — 예전 저장에는 이 키가 없다.
+    //   이미 불이 켜져 있던(opened=1) 예전 저장은 유예를 새로 받지 않도록 '유예 끝'으로 읽는다.
+    //   opened=0 이면 0(불을 피울 때부터 유예).
+    if (!s.opened) s.fireAge = 0;
+    else {
+      var fa = parseFloat(get(K.fireAge));
+      s.fireAge = isFinite(fa) && fa >= 0 ? fa : 999999;
+    }
     s.flame = Math.min(DATA.flame.max, num(K.flame, 0));
     s.flameTries = num(K.flameTries, 0);
     s.crawling = get(K.crawling) === '1' || s.hp <= 0;
@@ -1459,6 +1513,7 @@
     regionCleared: regionCleared,
     nextRegion: nextRegion,
     fireDecayPerSec: fireDecayPerSec,
+    warmupFactor: warmupFactor,
     tickWeather: tickWeather,
     setWeather: setWeather,
     axeUsable: axeUsable,
