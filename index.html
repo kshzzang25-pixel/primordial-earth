@@ -702,13 +702,21 @@ button:focus-visible{outline:2px solid var(--amber);outline-offset:2px;}
    ───────────────────────────────────────────────────────────── */
 #btn-hud-toggle{display:none;}
 #app.rt #btn-hud-toggle{display:flex;align-items:center;justify-content:center;font-size:15px;line-height:1;}
+/* v9: 소리 단추는 3D 본선에서만 · 상단 버튼을 조금 줄여 5개가 390px 폭에 나란히 들어가게 */
+#btn-sound{display:none;}
+#app.rt #btn-sound{display:flex;align-items:center;justify-content:center;font-size:17px;line-height:1;}
+#app.rt.hud-compact .top-btns .icon-btn{width:36px;height:36px;border-radius:11px;font-size:16px;}
+#app.rt.hud-compact .brand h1{font-size:16px;}
+#app.rt.hud-compact #mode-badge{font-size:9.5px;padding:1px 4px;}
+#app.rt .top-btns{gap:4px;}
 #app.rt.hud-compact #hud-top{padding-bottom:9px;}
 #app.rt.hud-compact .brand .sub,
 #app.rt.hud-compact .goal,
 #app.rt.hud-compact .id-row,
 #app.rt.hud-compact .stats .sep,
 #app.rt.hud-compact .bag-word{display:none;}
-#app.rt.hud-compact .brand h1{font-size:18px;}
+#app.rt.hud-compact .brand h1{font-size:16px;}
+#app.rt.hud-compact .brand{gap:4px;}
 #app.rt.hud-compact .stats{margin-top:5px;}
 #app.rt.hud-compact .fire-row{margin-top:4px;padding:3px 8px;}
 #app.rt.hud-compact .res-row{margin-top:4px;flex-wrap:nowrap;gap:3px;}
@@ -743,9 +751,11 @@ button:focus-visible{outline:2px solid var(--amber);outline-offset:2px;}
 .rt-state.recover{color:#ffe9c2;background:rgba(96,74,52,.92);animation:none;}
 @keyframes rtStatePulse{from{filter:brightness(1)}to{filter:brightness(1.22)}}
 
-.rt-actions{position:absolute;right:10px;bottom:calc(var(--safe-b) + 12px);display:flex;flex-direction:column;align-items:flex-end;gap:7px;pointer-events:none;}
-.rt-row{display:flex;align-items:flex-end;gap:7px;pointer-events:none;}
-.rt-btn{position:relative;width:54px;height:54px;border-radius:50%;pointer-events:auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0;
+/* v9: 오른손 엄지 부채꼴 동선 — 우하단 264×304 상자 안에 버튼을 절대 배치한다.
+   공격(가장 큰 84px·우하단 모서리) → 구르기(68px·바로 왼쪽, 즉시 누르기 쉬운 핵심 자리) → 강타(위-왼쪽 58px) → 돌진(위 56px)
+   → 방어(왼쪽 위 56px) / 먹기·도망(작은 46~48px 칩, 왼쪽 바깥줄). 겹침·화면 가림 없게 간격을 확보한다. */
+.rt-actions{position:absolute;right:0;bottom:var(--safe-b);width:264px;height:304px;pointer-events:none;}
+.rt-btn{position:absolute;width:54px;height:54px;border-radius:50%;pointer-events:auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0;
   font-family:Jua,Pretendard,sans-serif;font-size:12px;line-height:1.05;color:#fff2de;
   background:radial-gradient(circle at 50% 34%, #5a4229, #2c1d10 82%);
   border:1.6px solid rgba(255,200,130,.5);box-shadow:0 4px 0 #150d07, 0 6px 14px rgba(0,0,0,.4);
@@ -753,17 +763,38 @@ button:focus-visible{outline:2px solid var(--amber);outline-offset:2px;}
 .rt-btn .rt-ico{font-size:19px;line-height:1;}
 .rt-btn .rt-lbl{font-size:10.5px;font-weight:700;letter-spacing:.01em;white-space:nowrap;color:#ffe9cc;}
 .rt-btn:active{transform:translateY(2px);box-shadow:0 1px 0 #150d07;}
-.rt-btn.attack{width:70px;height:70px;font-size:14px;background:radial-gradient(circle at 50% 32%, #ffb458, #d96a18 84%);border-color:rgba(255,232,190,.85);box-shadow:0 5px 0 #8a3f08, 0 8px 18px rgba(255,140,40,.35);}
-.rt-btn.attack .rt-ico{font-size:24px;}
-.rt-btn.attack .rt-lbl{color:#2a1405;font-size:12.5px;}
+#rt-attack{right:14px;bottom:14px;width:84px;height:84px;font-size:14px;background:radial-gradient(circle at 50% 32%, #ffb458, #d96a18 84%);border-color:rgba(255,232,190,.85);box-shadow:0 5px 0 #8a3f08, 0 8px 18px rgba(255,140,40,.35);}
+#rt-attack .rt-ico{font-size:28px;}
+#rt-attack .rt-lbl{color:#2a1405;font-size:13.5px;}
+#rt-roll{right:106px;bottom:10px;width:68px;height:68px;border-width:1.9px;border-color:rgba(200,190,160,.72);background:radial-gradient(circle at 50% 34%, #5c6a54, #2a3024 84%);}
+#rt-roll .rt-ico{font-size:23px;}
+#rt-roll .rt-lbl{font-size:11.5px;}
+#rt-skill1{right:98px;bottom:100px;width:58px;height:58px;}
+#rt-skill2{right:20px;bottom:114px;width:58px;height:58px;}
+#rt-defend{right:164px;bottom:100px;width:56px;height:56px;}
+#rt-eat{right:206px;bottom:40px;width:48px;height:48px;}
+#rt-flee{right:216px;bottom:156px;width:46px;height:46px;}
+#rt-eat .rt-ico,#rt-flee .rt-ico{font-size:16px;}
+#rt-eat .rt-lbl,#rt-flee .rt-lbl{font-size:9.5px;}
+#rt-skill1 .rt-ico,#rt-skill2 .rt-ico{font-size:20px;}
+#rt-defend .rt-ico{font-size:19px;}
 .rt-btn.skill{border-color:rgba(255,190,110,.82);background:radial-gradient(circle at 50% 34%, #7a4a1c, #3a220c 84%);}
 .rt-btn.guard{border-color:rgba(160,200,235,.62);background:radial-gradient(circle at 50% 34%, #40607e, #1f3042 84%);}
 .rt-btn.guard.on{border-color:#bfe2ff;background:radial-gradient(circle at 50% 34%, #5b84aa, #2a4660 84%);box-shadow:0 0 0 2px rgba(140,200,255,.5), 0 0 18px rgba(110,180,255,.6);}
-.rt-btn.roll{border-color:rgba(200,190,160,.6);background:radial-gradient(circle at 50% 34%, #56604e, #2a3024 84%);}
+.rt-btn.roll{border-color:rgba(200,190,160,.72);background:radial-gradient(circle at 50% 34%, #5c6a54, #2a3024 84%);}
 .rt-btn.util{background:radial-gradient(circle at 50% 34%, #3f5238, #1f2a1a 84%);border-color:rgba(168,212,138,.45);}
 .rt-btn:disabled{opacity:.45;filter:saturate(.5);}
 .rt-btn.cooling{filter:saturate(.7) brightness(.86);}
 .rt-btn.no-stam{border-color:rgba(255,120,90,.6);filter:saturate(.45) brightness(.84);}
+/* v9: 평인 연계 창(1회차 뒤 한 번 더) — 구르기 버튼이 금빛으로 숨쉬고 '연계!' 아이콘이 뜬다 */
+.rt-btn.roll.chain{border-color:#ffe08a;box-shadow:0 0 0 2px rgba(255,220,130,.55), 0 0 20px rgba(255,210,110,.75), 0 4px 0 #150d07;animation:rtChain 0.5s ease-in-out infinite alternate;}
+.rt-chain-tag{position:absolute;left:50%;top:-15px;transform:translateX(-50%) scale(.8);padding:1px 7px;border-radius:999px;font-size:10px;font-weight:800;white-space:nowrap;color:#2a1405;background:linear-gradient(180deg,#ffe9a8,#ffc24a);border:1px solid rgba(255,244,210,.9);opacity:0;pointer-events:none;transition:opacity .12s ease, transform .12s ease;}
+.rt-btn.roll.chain .rt-chain-tag{opacity:1;transform:translateX(-50%) scale(1);}
+@keyframes rtChain{from{filter:brightness(1);}to{filter:brightness(1.22);}}
+/* v9: 선입력 버퍼에 걸린 순간의 은은한 파란 테·거부 애니 */
+.rt-btn.buffered{border-color:rgba(150,205,255,.85);box-shadow:0 0 0 2px rgba(120,190,255,.4), 0 4px 0 #150d07;}
+.rt-btn.deny{animation:rtDeny .26s ease;}
+@keyframes rtDeny{0%{transform:translateX(0);}25%{transform:translateX(-4px);}50%{transform:translateX(4px);}75%{transform:translateX(-2px);}100%{transform:translateX(0);}}
 .rt-ring{position:absolute;inset:-2px;border-radius:50%;pointer-events:none;
   background:conic-gradient(rgba(8,10,16,.78) var(--cd,0deg), rgba(8,10,16,0) 0);}
 .rt-btn .rt-ready{position:absolute;inset:-2px;border-radius:50%;pointer-events:none;border:2px solid rgba(255,220,140,.9);opacity:0;}
@@ -771,7 +802,7 @@ button:focus-visible{outline:2px solid var(--amber);outline-offset:2px;}
 .rt-dots{position:absolute;bottom:3px;left:50%;transform:translateX(-50%);display:flex;gap:3px;pointer-events:none;}
 .rt-dots i{display:block;width:6px;height:6px;border-radius:50%;background:rgba(255,255,255,.22);border:1px solid rgba(255,240,210,.45);}
 .rt-dots i.on{background:#ffe08a;box-shadow:0 0 5px rgba(255,210,110,.75);}
-.rt-trait{align-self:flex-end;padding:2px 9px;border-radius:999px;font-size:10.5px;font-weight:700;white-space:nowrap;color:#ffe9cc;background:rgba(20,14,10,.62);border:1px solid rgba(255,196,120,.28);}
+.rt-trait{position:absolute;right:2px;bottom:210px;padding:2px 9px;border-radius:999px;font-size:10.5px;font-weight:700;white-space:nowrap;color:#ffe9cc;background:rgba(20,14,10,.62);border:1px solid rgba(255,196,120,.28);}
 @keyframes rtReady{0%{opacity:.9;transform:scale(.9)}100%{opacity:0;transform:scale(1.28)}}
 
 .rt-toast{position:absolute;left:50%;bottom:calc(var(--safe-b) + 150px);transform:translateX(-50%) translateY(6px);
@@ -882,6 +913,7 @@ button:focus-visible{outline:2px solid var(--amber);outline-offset:2px;}
       </div>
       <div class="top-btns">
         <button id="btn-hud-toggle" class="icon-btn" type="button" aria-label="상단 정보 펼치기" aria-expanded="false">▾</button>
+        <button id="btn-sound" class="icon-btn" type="button" aria-label="소리 끄기" aria-pressed="false">🔊</button>
         <button id="btn-tribe" class="icon-btn" aria-label="종족 바꾸기">🧍</button>
         <button id="btn-help" class="icon-btn" aria-label="도움말">?</button>
         <button id="btn-reset" class="icon-btn" aria-label="처음부터 다시">↺</button>
@@ -1171,7 +1203,7 @@ button:focus-visible{outline:2px solid var(--amber);outline-offset:2px;}
           <li><b>몸 상태</b> — 체력은 숫자 대신 말로 보여 줍니다: <b>거뜬함 → 지침 → 숨 참 → 위태로움 → 탈진·기어가기</b>. 다치면 자세가 굽고 화면 가장자리에 붉은 숨결이 번집니다.</li>
           <li><b>회복 포션</b> — 🍖 <b>육포</b> · 🍓 <b>열매</b> · 💧 <b>물</b>. 전투 중 <b>🍖 먹기</b> 버튼으로 바로 먹을 수 있습니다. 몸 상태가 줄면 화면 아래 먹기 버튼이 나타납니다.</li>
           <li><b>사냥 (실시간 전투)</b> — ⚔️ 사냥하러 가면 <b>들토끼</b>·<b>야생 멧돼지</b>와 <b>실시간 전투</b>입니다. 화면을 가리지 않는 3D 무대에서 조이스틱·<b>WASD</b>로 적 주위를 돌며 싸웁니다. 적이 몸을 웅크리고 <b>붉게 빛나며 예고</b>하면 <b>🌀 구르기</b>로 피하거나 <b>🛡 방어</b>로 막아내세요 — 예고된 큰 기술을 받아치면 적이 <b>휘청</b>거려 반격 기회가 열립니다. 기본 이동은 경쾌한 달리기 기준이고, <b>🧎 웅크리기</b>로 몸을 낮추면 조용히 움직여 적이 더디게 눈치채고(예고가 길어짐), 반대로 <b>뛰면(달리면)</b> 적이 더 빨리 눈치챕니다. 전투 중에는 웅크리기 버튼이 조이스틱 위에 또렷하게 나타납니다.</li>
-          <li><b>전투 스킬</b> — 💥 <b>강타</b>(내려치기)는 짧은 준비 뒤 큰 피해·강한 넉백·경직, 🏃 <b>돌진</b>(뛰어들기)은 빠르게 파고들어 타격합니다. 두 스킬은 <b>기운(●)을 하나</b> 쓰고 버튼의 <b>링</b>이 다 차면 다시 준비됩니다(숫자 없음). 🛡 방어를 유지하면 기운이 찹니다. 공격 스킬은 <b>전 종족 공통</b>이고, 🌀 구르기는 종족마다 다른 평생 특성입니다 — 소인 <b>빠르게 구르기</b>(짧고 빠른 구르기, 구르는 내내 회피) · 거인 <b>단단하게 구르기</b>(느리지만 구르는 중 피해 크게 감소) · 평인 <b>두 번 구르기</b>(빠른 템포로 연속 두 번 — 별도 이동 속도 버프 없음). 직업별 스킬은 철기 시대에 열립니다. 전투 키: <b>J</b>/<b>Space</b> 공격 · <b>K</b> 강타 · <b>L</b> 돌진 · <b>R</b> 구르기 · <b>F</b> 방어 · <b>E</b> 먹기.</li>
+          <li><b>전투 스킬</b> — 💥 <b>강타</b>(내려치기)는 짧은 준비 뒤 큰 피해·강한 넉백·경직, 🏃 <b>돌진</b>(뛰어들기)은 빠르게 파고들어 타격합니다. 두 스킬은 <b>기운(●)을 하나</b> 쓰고 버튼의 <b>링</b>이 다 차면 다시 준비됩니다(숫자 없음). 🛡 방어를 유지하면 기운이 찹니다. 공격 스킬은 <b>전 종족 공통</b>이고, 🌀 구르기는 종족마다 다른 평생 특성입니다 — 소인 <b>빠르게 구르기</b>(짧고 빠른 구르기, 구르는 내내 회피) · 거인 <b>단단하게 구르기</b>(느리지만 구르는 중 피해 크게 감소) · 평인 <b>두 번 구르기</b>(빠른 템포로 연속 두 번 — 별도 이동 속도 버프 없음). 직업별 스킬은 철기 시대에 열립니다. 전투 키: <b>J</b>/<b>Space</b> 공격 · <b>K</b> 강타 · <b>L</b> 돌진 · <b>R</b> 구르기 · <b>F</b> 방어 · <b>E</b> 먹기. <b>v9</b>: 구르기는 공격·강타·돌진 도중에도 즉시 캔슬해 발동하고(선입력 버퍼), 화면 오른손 엄지 자리에 부채꼴로 모였습니다. 적이 크게 들어올 때는 바닥에 <b>붉은 돌진선</b>이 보이고, 적이 <b>휘청·빈틈</b>일 때는 <b>금빛 카운터 링</b>이 빙빙 돕니다. 소리는 오른쪽 위 <b>🔊</b> 단추로 끄고 켭니다.</li>
           <li><b>탈진(기어가기)</b> — 쓰러져도 게임 오버가 아닙니다. 😮‍💨 <b>탈진</b> 상태로 기어 다니며(채집 2배 느림) 물·열매·육포를 먹거나 샘물·열매를 채집해 먹으면 일어납니다. 탈진 중 몬스터를 만나면 <b>죽은 척</b> — 위기는 넘기지만 시간이 흘러 불씨가 줄어듭니다(−25초).</li>
           <li><b>모닥불</b> — 🔥 모닥불을 탭하면 장작 넣기(고르기)·육포 말리기·잠시 쉬기·거점 보관함을 씁니다.</li>
           <li><b>종족</b> — 세 종족 모두 <b>사람</b>이고 체구만 다릅니다. 🧍 <b>거인족</b>(큰 사람 — 큰 힘·큰 체구, 무거운 짐도 거뜬) · 🧍 <b>소인족</b>(작은 사람 — 작고 가벼운 몸) · 🧍 <b>평인족</b>(보통 사람 — 균형 잡힌 생존·확장 가방 제작). 채집·이동·공격 기본은 전 종족 같고, 차이는 <b>회피(구르기) 특성</b>(소인 빠르게 · 거인 단단하게 · 평인 두 번)와 체구에만 있습니다. 상단의 종족 단추로 언제든 바꿀 수 있습니다(진행은 그대로).</li>
@@ -1259,17 +1291,14 @@ button:focus-visible{outline:2px solid var(--amber);outline-offset:2px;}
     </div>
     <div class="rt-actions" id="rt-actions">
       <div class="rt-trait" id="rt-trait">🌀 구르기 특성</div>
-      <div class="rt-row">
-        <button id="rt-skill1" class="rt-btn skill" type="button" aria-label="강타 — 내려치기"><span class="rt-ico" aria-hidden="true">💥</span><span class="rt-lbl">강타</span><span class="rt-ring" id="rt-skill1-ring"></span><span class="rt-ready"></span></button>
-        <button id="rt-skill2" class="rt-btn skill" type="button" aria-label="돌진 — 뛰어들기"><span class="rt-ico" aria-hidden="true">🏃</span><span class="rt-lbl">돌진</span><span class="rt-ring" id="rt-skill2-ring"></span><span class="rt-ready"></span></button>
-        <button id="rt-eat" class="rt-btn util" type="button" aria-label="먹기"><span class="rt-ico" id="rt-eat-ico" aria-hidden="true">🍖</span><span class="rt-lbl" id="rt-eat-lbl">먹기</span></button>
-        <button id="rt-flee" class="rt-btn util" type="button" aria-label="도망"><span class="rt-ico" aria-hidden="true">🏳️</span><span class="rt-lbl">도망</span></button>
-      </div>
-      <div class="rt-row">
-        <button id="rt-defend" class="rt-btn guard" type="button" aria-label="방어 — 누르거나 토글" aria-pressed="false"><span class="rt-ico" aria-hidden="true">🛡</span><span class="rt-lbl" id="rt-defend-lbl">방어</span></button>
-        <button id="rt-roll" class="rt-btn roll" type="button" aria-label="구르기 — 회피"><span class="rt-ico" aria-hidden="true">🌀</span><span class="rt-lbl" id="rt-roll-lbl">구르기</span><span class="rt-dots" id="rt-roll-dots" hidden><i></i><i></i></span><span class="rt-ring" id="rt-roll-ring"></span><span class="rt-ready"></span></button>
-        <button id="rt-attack" class="rt-btn attack" type="button" aria-label="공격"><span class="rt-ico" aria-hidden="true">🗡</span><span class="rt-lbl">공격</span></button>
-      </div>
+      <!-- v9: 오른손 엄지 부채꼴 동선 — 공격(가장 큼·우하단) → 구르기(바로 왼쪽·핵심) → 강타(위-왼쪽) → 돌진(위) / 방어·먹기·도망은 바깥쪽 작은 칩 -->
+      <button id="rt-attack" class="rt-btn attack" type="button" aria-label="공격"><span class="rt-ico" aria-hidden="true">🗡</span><span class="rt-lbl">공격</span></button>
+      <button id="rt-roll" class="rt-btn roll" type="button" aria-label="구르기 — 회피"><span class="rt-ico" aria-hidden="true">🌀</span><span class="rt-lbl" id="rt-roll-lbl">구르기</span><span class="rt-dots" id="rt-roll-dots" hidden><i></i><i></i></span><span class="rt-ring" id="rt-roll-ring"></span><span class="rt-ready"></span><span class="rt-chain-tag" id="rt-roll-chain" aria-hidden="true">연계!</span></button>
+      <button id="rt-skill1" class="rt-btn skill sk1" type="button" aria-label="강타 — 내려치기"><span class="rt-ico" aria-hidden="true">💥</span><span class="rt-lbl">강타</span><span class="rt-ring" id="rt-skill1-ring"></span><span class="rt-ready"></span></button>
+      <button id="rt-skill2" class="rt-btn skill sk2" type="button" aria-label="돌진 — 뛰어들기"><span class="rt-ico" aria-hidden="true">🏃</span><span class="rt-lbl">돌진</span><span class="rt-ring" id="rt-skill2-ring"></span><span class="rt-ready"></span></button>
+      <button id="rt-defend" class="rt-btn guard" type="button" aria-label="방어 — 누르거나 토글" aria-pressed="false"><span class="rt-ico" aria-hidden="true">🛡</span><span class="rt-lbl" id="rt-defend-lbl">방어</span></button>
+      <button id="rt-eat" class="rt-btn util ut-eat" type="button" aria-label="먹기"><span class="rt-ico" id="rt-eat-ico" aria-hidden="true">🍖</span><span class="rt-lbl" id="rt-eat-lbl">먹기</span></button>
+      <button id="rt-flee" class="rt-btn util ut-flee" type="button" aria-label="도망"><span class="rt-ico" aria-hidden="true">🏳️</span><span class="rt-lbl">도망</span></button>
     </div>
     <div id="rt-toast" class="rt-toast" role="status" aria-live="polite"></div>
     <div id="rt-result" class="rt-result" hidden>

@@ -73,9 +73,10 @@
   if (modeBadge3d) { modeBadge3d.textContent = '3D'; modeBadge3d.hidden = false; }
 
   // ───────────────────────── 토스트·모달 ─────────────────────────
-  var toastTimer = 0;
+  var toastTimer = 0, toastSeq = 0;
   function toast(text, ms) {
     var el = $('#toast');
+    toastSeq++;
     el.textContent = text;
     el.classList.add('show');
     clearTimeout(toastTimer);
@@ -265,12 +266,14 @@
     $('#craft-sub').textContent = state.axeEquipped ? ('돌도끼 · ' + C.axeWord(state)) : '작업대 · 돌도끼';
     $('#hunt-sub').textContent = state.crawling ? '들토끼 · 탈진 상태' : (C.boarUnlocked(state) ? '들토끼 · 멧돼지' : ('들토끼 · ' + C.weaponWord(state)));
     if (charAxe) charAxe.visible = C.axeUsable(state);   // 부러진 돌도끼는 손에서 사라진다
+    syncCharWeapon();
     if (charCloth) {
       var wornCloth = C.clothingOf(state);
       charCloth.visible = !!wornCloth;
       if (wornCloth) {
-        charClothMat.color.setHex(wornCloth.tribe === 'giant' ? 0x5a4230 : (wornCloth.tribe === 'dwarf' ? 0xb89a6e : 0xc7b28a));
-        charCloth.scale.setScalar(wornCloth.tribe === 'giant' ? 1.16 : 1.0);
+        charClothMat.color.setHex(wornCloth.tribe === 'giant' ? 0x7e5c3c : (wornCloth.tribe === 'dwarf' ? 0xb89a6e : 0xc7b28a));
+        var cws = wornCloth.tribe === 'giant' ? 1.16 : 1.0;
+        charCloth.scale.set(cws, cws, cws);
       }
     }
 
@@ -806,6 +809,7 @@
     buildTribeLists();
     hideTribeSelect();
     closeModal('#modal-tribe');
+    applyTribeBody();   // v9: 종족 체형(키·어깨 비율)이 3D 사람 몸에 바로 반영된다
     saveState(); renderHud();
     if (first && !state.opened && !opening.active) {
       burnTree.visible = true;
@@ -1499,12 +1503,17 @@
   var rim = new THREE.DirectionalLight(0xbcd0e4, 0.45);
   rim.position.set(3.6, 4.8, -8.5);
   scene.add(rim);
+  // v9: 캐릭터·적 분리용 낮은 정면 보조광 — 그림자 없이 아주 약하게 얼굴·옷 결을 살린다
+  var fillLight = new THREE.DirectionalLight(0xfff0d8, 0.22);
+  fillLight.position.set(2.5, 2.2, 7.5);
+  scene.add(fillLight);
 
   // 날씨별 조명·안개·하늘 (스무스하게 이어서 바뀐다)
   // v6: 차분한 서바이벌 톤 — 낮은 과노출 없이, 밤은 달빛 푸름 + 모닥불 온기. fireK=낮에 모닥불 빛을 줄이는 비율
   // v8: 낮(day)을 눈에 띄게 밝고 선명하게 — 숲·풀·모닥불·토끼·사람이 또렷이 보이도록 하늘광·주광·노출·안개를 함께 올린다
   var WX_LOOK = {
-    day:   { hemiC: [0xd2e4f2, 0x73705a, 2.15], keyC: [0xfff6e4, 3.15], fogC: 0xbfd2d6, fogNear: 15, fogFar: 52, exp: 1.13, sky: 0, rimC: 0xcbdcee, rimI: 0.52, fireK: 0.42 },
+    // v9: 낮 — 사람·적이 배경에서 또렷이 떨어지게 림라이트·대비를 올리고, 모닥불 주황 번짐은 조금 줄였다
+    day:   { hemiC: [0xcee2f2, 0x6f6e58, 2.10], keyC: [0xfff4de, 3.20], fogC: 0xc4d7dd, fogNear: 15.5, fogFar: 54, exp: 1.13, sky: 0, rimC: 0xcfe2f4, rimI: 0.72, fireK: 0.36 },
     dusk:  { hemiC: [0xc59273, 0x3c332e, 1.08], keyC: [0xffa268, 2.05], fogC: 0xa9764f, fogNear: 13, fogFar: 37, exp: 0.95, sky: 1, rimC: 0xffb37c, rimI: 0.55, fireK: 0.82 },
     night: { hemiC: [0x4e6bac, 0x1e2436, 1.22], keyC: [0xabc4f2, 1.72], fogC: 0x1d2c47, fogNear: 11.5, fogFar: 35, exp: 1.02, sky: 2, rimC: 0x93ade6, rimI: 0.70, fireK: 1.00 },
     rain:  { hemiC: [0x96a9b9, 0x38403c, 1.30], keyC: [0xcbd5dc, 1.50], fogC: 0x76858e, fogNear: 10.5, fogFar: 33, exp: 1.00, sky: 3, rimC: 0xa9b8c6, rimI: 0.44, fireK: 0.62 }
@@ -1534,6 +1543,7 @@
     hemi.intensity = lookHemiI * env;
     moon.intensity = lookKeyI * env;
     rim.intensity = lookRimI * env;
+    fillLight.intensity = 0.22 * env * (state.weather === 'day' ? 1 : 0.35);
     // v8: 지도 줌아웃 시 안개를 멀리 밀어 지형·숲이 멀리까지 읽히게
     var zf = 1 + (zoomCur - 1) * 0.45;
     scene.fog.color.copy(lookFog); scene.fog.near = lookFogNear * zf; scene.fog.far = lookFogFar * Math.max(1, zf - 0.15);
@@ -1931,149 +1941,313 @@
     burnTree.visible = false;
   })();
 
-  // ── 사람(주인공) — 가죽 옷 · 털 망토 · 돌도끼 ──
+  // ── 사람(주인공) — v9: 둥근 눈사람·인형 실루엣을 걷어내고 각진 인간 체형으로 재구축 ──
+  //   · 각진 사각뿔대(어깨 패드·가슴·허리·골반·장화·턱) + 관절 피벗(어깨·팔꿈치·엉덩이·무릎·목).
+  //   · 가죽 튜닉·허리띠·부츠·털 숄·머리카락·얼굴 윤곽·손에 든 돌도끼(없으면 몽둥이).
+  //   · 종족 체형 차이는 안쪽 charBody 배율로만 — 바깥 charGroup 스케일/회전은 tick 애니메이션이 그대로 쓴다.
   var CHAR_POS = new THREE.Vector3(1.08, 0, 1.55);
   var charGroup = new THREE.Group();
-  var charAxe = null;
+  var charBody = new THREE.Group();
+  var charAxe = null, charClub = null;
   var charCloth = null, charClothMat = null;
-  // v7: 걷기·달리기·웅크리기 때 팔다리를 흔들 수 있게 어깨·엉덩이 관절(피벗)에 매단다
-  var charRig = { legL: null, legR: null, armL: null, armR: null };
+  // v7: 걷기·달리기·웅크리기 때 팔다리를 흔들 수 있게 어깨·엉덩이 관절(피벗)에 매단다 — v9: 무릎·팔꿈치·몸통·머리 관절 추가
+  var charRig = { legL: null, legR: null, armL: null, armR: null,
+                  kneeL: null, kneeR: null, elbowL: null, elbowR: null, torso: null, head: null };
+  var charMats = {};
+  var charBodyTribe = null;
+  var ghostPool = [], ghostCursor = 0;
+  // v9: 각진 사각뿔대 — 아래(밑면) 폭 wB×dB, 위 폭 wT×dT, 높이 h. 꼭짓점을 공유하지 않게 쪼개(crisp) 각진 면을 살린다
+  function taperGeom(wB, dB, wT, dT, h) {
+    var hbW = wB / 2, hbD = dB / 2, htW = wT / 2, htD = dT / 2;
+    var v = [ -hbW, 0, -hbD,  hbW, 0, -hbD,  hbW, 0, hbD,  -hbW, 0, hbD,
+              -htW, h, -htD,  htW, h, -htD,  htW, h, htD,  -htW, h, htD ];
+    var idx = [ 0, 1, 2, 0, 2, 3,   4, 6, 5, 4, 7, 6,   0, 4, 5, 0, 5, 1,
+                2, 6, 7, 2, 7, 3,   1, 5, 6, 1, 6, 2,   3, 7, 4, 3, 4, 0 ];
+    var g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
+    g.setIndex(idx);
+    g = g.toNonIndexed();
+    g.computeVertexNormals();
+    return g;
+  }
+  function taperBox(wB, dB, wT, dT, h, matr) {
+    return new THREE.Mesh(taperGeom(wB, dB, wT, dT, h), matr);
+  }
+  // v9: 관절이 위(y=0), 팔다리가 아래로 뻗는 테이퍼 원기둥(6각 근육 면)
+  function taperCyl(rTop, rBot, len, matr, seg, flatZ) {
+    var g = new THREE.CylinderGeometry(rTop, rBot, len, seg || 6, 1);
+    g.translate(0, -len / 2, 0);
+    var m = new THREE.Mesh(g, matr);
+    if (flatZ) m.scale.z = flatZ;
+    return m;
+  }
   (function buildChar() {
     // v6: 피부·가죽·털결 PBR(색+노멀) — 지면·소품과 같은 야생 톤
-    var skinMat = new THREE.MeshStandardMaterial({ map: scaleTex(skinPBR.color, 2, 2), normalMap: scaleTex(skinPBR.normal, 2, 2), color: 0xa27c5c, roughness: 0.82, metalness: 0 });
-    var tunicMat = new THREE.MeshStandardMaterial({ map: scaleTex(leatherPBR.color, 3, 3), normalMap: scaleTex(leatherPBR.normal, 3, 3), color: 0x7e5f42, roughness: 0.95, metalness: 0 });
+    var skinMat = new THREE.MeshStandardMaterial({ map: scaleTex(skinPBR.color, 2, 2), normalMap: scaleTex(skinPBR.normal, 2, 2), color: 0xbd9068, roughness: 0.82, metalness: 0 });
+    var tunicMat = new THREE.MeshStandardMaterial({ map: scaleTex(leatherPBR.color, 3, 3), normalMap: scaleTex(leatherPBR.normal, 3, 3), color: 0x916b45, roughness: 0.95, metalness: 0 });
     tunicMat.normalScale.set(0.7, 0.7);
-    var furMatC = new THREE.MeshStandardMaterial({ map: scaleTex(furPBR.color, 3, 3), normalMap: scaleTex(furPBR.normal, 3, 3), color: 0x92806a, roughness: 0.98, metalness: 0 });
+    var furMatC = new THREE.MeshStandardMaterial({ map: scaleTex(furPBR.color, 3, 3), normalMap: scaleTex(furPBR.normal, 3, 3), color: 0x9a8468, roughness: 0.98, metalness: 0 });
     furMatC.normalScale.set(0.55, 0.55);
     var darkMat = new THREE.MeshStandardMaterial({ color: 0x2a211a, roughness: 0.95 });
-    var pantsMat = new THREE.MeshStandardMaterial({ map: scaleTex(leatherPBR.color, 3, 3), normalMap: scaleTex(leatherPBR.normal, 3, 3), color: 0x604c3c, roughness: 0.96, metalness: 0 });
-    // 발 · 다리 (v7: 엉덩이 관절 피벗(y=0.42) 아래에 매단다 — 정지 자세 좌표는 v6과 같다)
-    charRig.legL = new THREE.Group(); charRig.legL.position.set(-0.095, 0.42, 0); charGroup.add(charRig.legL);
-    charRig.legR = new THREE.Group(); charRig.legR.position.set(0.095, 0.42, 0); charGroup.add(charRig.legR);
-    [-0.095, 0.095].forEach(function (x) {
-      var rig = x < 0 ? charRig.legL : charRig.legR;
-      var foot = new THREE.Mesh(new THREE.SphereGeometry(0.075, 7, 5), furMatC);
-      foot.scale.set(1, 0.7, 1.35); foot.position.set(0, -0.37, 0.03); rig.add(foot);
-      var leg = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.075, 0.34, 7), pantsMat);
-      leg.position.set(0, -0.18, 0); rig.add(leg);
+    var pantsMat = new THREE.MeshStandardMaterial({ map: scaleTex(leatherPBR.color, 3, 3), normalMap: scaleTex(leatherPBR.normal, 3, 3), color: 0x6c5540, roughness: 0.96, metalness: 0 });
+    var bootMat = new THREE.MeshStandardMaterial({ map: scaleTex(leatherPBR.color, 2, 2), normalMap: scaleTex(leatherPBR.normal, 2, 2), color: 0x503d29, roughness: 0.9, metalness: 0 });
+    var hairMat = new THREE.MeshStandardMaterial({ color: 0x2e2118, roughness: 0.92 });
+    var eyeMat = new THREE.MeshStandardMaterial({ color: 0x120c08, roughness: 0.55 });
+    var eyeWhiteMat = new THREE.MeshStandardMaterial({ color: 0xd9d0c2, roughness: 0.6 });
+    var trimMat = new THREE.MeshStandardMaterial({ color: 0x9c7b4a, roughness: 0.8 });
+    charMats = { skin: skinMat, tunic: tunicMat, fur: furMatC, dark: darkMat, pants: pantsMat, boot: bootMat, hair: hairMat, eye: eyeMat, white: eyeWhiteMat };
+    charBody.userData.ghostSkip = false;
+    charGroup.add(charBody);
+
+    // ── 다리: 엉덩이(hip) → 무릎(knee) → 발목 · 장화 ──
+    [-1, 1].forEach(function (side) {
+      var leg = new THREE.Group(); leg.position.set(side * 0.105, 0.84, 0); charBody.add(leg);
+      var thigh = taperCyl(0.098, 0.070, 0.38, pantsMat, 6, 0.92); leg.add(thigh);
+      var thighStrap = taperBox(0.155, 0.145, 0.16, 0.145, 0.045, darkMat); thighStrap.position.set(0, -0.205, 0.008); leg.add(thighStrap);
+      var knee = new THREE.Group(); knee.position.set(0, -0.38, 0); leg.add(knee);
+      var shin = taperCyl(0.064, 0.046, 0.37, pantsMat, 6, 0.92); knee.add(shin);
+      // 장화 통 — 각진 가죽 기둥 + 무릎 아래 털 깃
+      var bootShaft = taperBox(0.118, 0.13, 0.104, 0.114, 0.31, bootMat); bootShaft.position.set(0, -0.365, 0.006); knee.add(bootShaft);
+      var cuff = taperBox(0.142, 0.148, 0.124, 0.132, 0.05, furMatC); cuff.position.set(0, -0.085, 0.006); knee.add(cuff);
+      // 장화 앞코 — 앞으로 길게 뻗은 각진 쐐기
+      var foot = taperBox(0.10, 0.25, 0.096, 0.15, 0.088, bootMat); foot.position.set(0, -0.46, 0.048); knee.add(foot);
+      var toeCap = taperBox(0.104, 0.05, 0.09, 0.04, 0.07, darkMat); toeCap.position.set(0, -0.455, 0.155); knee.add(toeCap);
+      if (side < 0) { charRig.legL = leg; charRig.kneeL = knee; } else { charRig.legR = leg; charRig.kneeR = knee; }
     });
-    // 몸통(가죽 옷) · 허리띠
-    var body = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.245, 0.5, 9), tunicMat);
-    body.position.y = 0.615; charGroup.add(body);
-    var belt = new THREE.Mesh(new THREE.CylinderGeometry(0.225, 0.235, 0.07, 9), darkMat);
-    belt.position.y = 0.47; charGroup.add(belt);
-    // 어깨 털 망토
-    var mantle = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.305, 0.2, 9), furMatC);
-    mantle.position.y = 0.83; charGroup.add(mantle);
-    // 팔 · 손 (v7: 어깨 관절 피벗 아래에 매단다 — 정지 자세 좌표는 v6과 같다)
-    charRig.armL = new THREE.Group(); charRig.armL.position.set(-0.286, 0.80, 0.02); charGroup.add(charRig.armL);
-    var armL = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.05, 0.36, 7), tunicMat);
-    armL.position.set(0.036, -0.17, 0); armL.rotation.z = 0.2; charRig.armL.add(armL);
-    var handL = new THREE.Mesh(new THREE.SphereGeometry(0.052, 7, 5), skinMat);
-    handL.position.set(-0.004, -0.345, 0.01); charRig.armL.add(handL);
-    charRig.armR = new THREE.Group(); charRig.armR.position.set(0.305, 0.82, 0.06); charGroup.add(charRig.armR);
-    var armR = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.05, 0.36, 7), tunicMat);
-    armR.position.set(-0.05, -0.17, 0); armR.rotation.z = -0.28; charRig.armR.add(armR);
-    var handR = new THREE.Mesh(new THREE.SphereGeometry(0.052, 7, 5), skinMat);
-    handR.position.set(0, -0.345, 0.02); charRig.armR.add(handR);
-    // 머리 · 털머리 · 눈 · 코
-    var head = new THREE.Mesh(new THREE.SphereGeometry(0.165, 12, 10), skinMat);
-    head.position.y = 1.015; head.scale.set(1, 1.05, 0.96); charGroup.add(head);
-    var hair = new THREE.Mesh(new THREE.SphereGeometry(0.174, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.56), darkMat);
-    hair.position.y = 1.03; charGroup.add(hair);
-    var hairBack = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), darkMat);
-    hairBack.position.set(0, 0.975, -0.055); hairBack.scale.set(1.02, 0.94, 0.95); charGroup.add(hairBack);
-    [-0.058, 0.058].forEach(function (x) {
-      var e = new THREE.Mesh(new THREE.SphereGeometry(0.022, 6, 4), mat(0x241a12)); e.position.set(x, 1.02, 0.148); charGroup.add(e);
+
+    // ── 골반 · 가죽 튜닉 자락 · 허리띠 · 가방 ──
+    var pelvis = taperBox(0.285, 0.175, 0.30, 0.19, 0.16, pantsMat); pelvis.position.set(0, 0.80, 0); charBody.add(pelvis);
+    var skirt = taperBox(0.40, 0.285, 0.30, 0.20, 0.25, tunicMat); skirt.position.set(0, 0.74, 0); charBody.add(skirt);
+    var skirtTrim = taperBox(0.415, 0.30, 0.405, 0.29, 0.035, furMatC); skirtTrim.position.set(0, 0.74, 0); charBody.add(skirtTrim);
+    var belt = taperBox(0.325, 0.215, 0.33, 0.22, 0.07, darkMat); belt.position.set(0, 0.925, 0); charBody.add(belt);
+    var buckle = new THREE.Mesh(new THREE.BoxGeometry(0.066, 0.066, 0.03), trimMat); buckle.position.set(0, 0.955, 0.112); buckle.rotation.z = Math.PI / 4; charBody.add(buckle);
+    var pouch = taperBox(0.085, 0.065, 0.075, 0.055, 0.105, furMatC); pouch.position.set(0.165, 0.855, 0.035); pouch.rotation.z = 0.10; charBody.add(pouch);
+
+    // ── 몸통: 허리 → 가슴 → 어깨 (위로 갈수록 넓어지는 각진 V형) ──
+    var torso = new THREE.Group(); torso.position.set(0, 0.99, 0); charBody.add(torso); charRig.torso = torso;
+    var waist = taperBox(0.275, 0.18, 0.30, 0.195, 0.10, tunicMat); torso.add(waist);
+    var chest = taperBox(0.30, 0.195, 0.435, 0.265, 0.29, tunicMat); chest.position.y = 0.10; torso.add(chest);
+    var yoke = taperBox(0.445, 0.265, 0.50, 0.25, 0.10, tunicMat); yoke.position.y = 0.39; torso.add(yoke);
+    // 가슴 가죽 끈(가로·대각선)
+    var chestBand = taperBox(0.30, 0.022, 0.325, 0.022, 0.04, darkMat); chestBand.position.set(0, 0.155, 0.112); torso.add(chestBand);
+    var strapD = taperBox(0.05, 0.022, 0.05, 0.022, 0.46, darkMat); strapD.position.set(-0.02, 0.05, 0.127); strapD.rotation.z = -0.64; torso.add(strapD);
+    // 털 숄(어깨 망토) — 어깨 위로 비스듬히 내려앉는 각진 털 판 + 양어깨 털 cap + 앞깃 V자 + 등 뒤 깃
+    var mantleB = taperBox(0.52, 0.32, 0.40, 0.22, 0.13, furMatC); mantleB.position.set(0, 0.345, 0); torso.add(mantleB);
+    [-1, 1].forEach(function (s) {
+      var cap = taperBox(0.13, 0.29, 0.065, 0.19, 0.075, furMatC); cap.position.set(s * 0.262, 0.44, 0.0); cap.rotation.z = s * -0.34; torso.add(cap);
+      var tail = taperBox(0.15, 0.12, 0.11, 0.09, 0.22, furMatC); tail.position.set(s * 0.14, 0.27, -0.135); tail.rotation.x = -0.20; torso.add(tail);
+      var lap = taperBox(0.072, 0.034, 0.055, 0.03, 0.23, furMatC); lap.position.set(s * 0.085, 0.235, 0.122); lap.rotation.z = s * 0.20; lap.rotation.x = 0.05; torso.add(lap);
     });
-    var nose = new THREE.Mesh(new THREE.SphereGeometry(0.028, 6, 5), new THREE.MeshStandardMaterial({ color: 0xb98a64, roughness: 0.9 }));
-    nose.position.set(0, 0.995, 0.163); charGroup.add(nose);
-    // 돌도끼(제작하면 보인다)
+
+    // ── 목 · 머리(각진 턱 + 콧등 + 눈썹 + 머리카락) ──
+    var headG = new THREE.Group(); headG.position.set(0, 0.485, 0.005); torso.add(headG); charRig.head = headG;
+    var neck = taperCyl(0.046, 0.054, 0.105, skinMat, 6); neck.position.y = 0.10; headG.add(neck);
+    var skull = new THREE.Mesh(new THREE.SphereGeometry(0.108, 7, 6), skinMat);
+    skull.position.set(0, 0.205, 0.005); skull.scale.set(0.95, 1.08, 1.02); headG.add(skull);
+    var jaw = taperBox(0.098, 0.10, 0.152, 0.15, 0.095, skinMat); jaw.position.set(0, 0.09, 0.014); headG.add(jaw);
+    var brow = taperBox(0.168, 0.035, 0.155, 0.045, 0.028, skinMat); brow.position.set(0, 0.228, 0.078); brow.rotation.x = 0.16; headG.add(brow);
+    [-1, 1].forEach(function (s) {
+      var ew = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.020, 0.012), eyeWhiteMat); ew.position.set(s * 0.043, 0.208, 0.096); headG.add(ew);
+      var ep = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.018, 0.012), eyeMat); ep.position.set(s * 0.043, 0.208, 0.102); headG.add(ep);
+      var eb = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.012, 0.014), hairMat); eb.position.set(s * 0.043, 0.231, 0.099); eb.rotation.z = s * -0.16; headG.add(eb);
+      var ear = taperBox(0.018, 0.036, 0.024, 0.046, 0.062, skinMat); ear.position.set(s * 0.102, 0.16, -0.004); headG.add(ear);
+    });
+    var nose = taperBox(0.028, 0.046, 0.034, 0.028, 0.062, skinMat); nose.position.set(0, 0.148, 0.096); nose.rotation.x = -0.22; headG.add(nose);
+    var mouth = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.008, 0.01), darkMat); mouth.position.set(0, 0.118, 0.086); headG.add(mouth);
+    var hairTop = new THREE.Mesh(new THREE.SphereGeometry(0.117, 7, 4, 0, Math.PI * 2, 0, Math.PI * 0.52), hairMat);
+    hairTop.position.set(0, 0.214, 0.002); hairTop.scale.set(0.99, 1.08, 1.05); headG.add(hairTop);
+    var hairBack = new THREE.Mesh(new THREE.CylinderGeometry(0.107, 0.094, 0.17, 7), hairMat);
+    hairBack.position.set(0, 0.175, -0.036); hairBack.scale.set(0.97, 1, 0.84); headG.add(hairBack);
+    [[-0.06, 0.258, 0.03, -0.45, 0.4], [0.03, 0.278, -0.01, -0.6, 0.1], [-0.02, 0.268, 0.072, -0.3, 0.2]].forEach(function (t) {
+      var tuft = new THREE.Mesh(new THREE.ConeGeometry(0.034, 0.10, 4), hairMat);
+      tuft.position.set(t[0], t[1], t[2]); tuft.rotation.set(t[3], 0, t[4]); headG.add(tuft);
+    });
+
+    // ── 팔: 어깨(shoulder) → 팔꿈치(elbow) → 손 + 가죽 보호대 ──
+    [-1, 1].forEach(function (s) {
+      var arm = new THREE.Group(); arm.position.set(s * 0.268, 0.415, 0.005); torso.add(arm);
+      var upper = taperCyl(0.060, 0.050, 0.27, skinMat, 6); upper.scale.set(1.08, 1, 1); arm.add(upper);
+      var sleeve = taperBox(0.125, 0.125, 0.098, 0.098, 0.115, tunicMat); sleeve.position.set(0, -0.10, 0); arm.add(sleeve);
+      var elbow = new THREE.Group(); elbow.position.set(0, -0.27, 0); arm.add(elbow);
+      var fore = taperCyl(0.048, 0.038, 0.25, skinMat, 6); elbow.add(fore);
+      var bracer = taperBox(0.094, 0.094, 0.078, 0.078, 0.15, bootMat); bracer.position.set(0, -0.215, 0); elbow.add(bracer);
+      var hand = taperBox(0.062, 0.064, 0.072, 0.072, 0.085, skinMat); hand.position.set(0, -0.335, 0.006); elbow.add(hand);
+      arm.rotation.z = s * 0.14;
+      if (s < 0) { charRig.armL = arm; charRig.elbowL = elbow; } else { charRig.armR = arm; charRig.elbowR = elbow; }
+    });
+    // 돌도끼 — 자루(목재) · 돌머리(각진 다면체) · 가죽 끈. 없으면 몽둥이를 든다
     charAxe = new THREE.Group();
-    var handle = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.03, 0.66, 6), woodDarkMat);
-    handle.position.y = 0.1; charAxe.add(handle);
-    var headStone = new THREE.Mesh(new THREE.IcosahedronGeometry(0.13, 0), rockDarkMat);
-    headStone.scale.set(1.15, 0.78, 0.4); headStone.position.set(0.075, 0.4, 0); headStone.rotation.z = -0.3;
-    charAxe.add(headStone);
-    var cord = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.038, 0.09, 6), furMatC);
-    cord.position.set(0, 0.385, 0); charAxe.add(cord);
-    charAxe.position.set(0.055, -0.40, 0.02);
-    charAxe.rotation.z = -0.5;
-    charAxe.visible = false;
-    charRig.armR.add(charAxe);
+    var handle = new THREE.Mesh(new THREE.CylinderGeometry(0.020, 0.028, 0.72, 6), woodDarkMat);
+    handle.position.y = 0.16; charAxe.add(handle);
+    var headStone = new THREE.Mesh(new THREE.DodecahedronGeometry(0.105, 0), rockDarkMat);
+    headStone.scale.set(1.35, 0.82, 0.42); headStone.position.set(0.085, 0.44, 0); headStone.rotation.z = -0.35; charAxe.add(headStone);
+    var cord1 = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.034, 0.05, 6), furMatC); cord1.position.set(0, 0.455, 0); charAxe.add(cord1);
+    var cord2 = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.04, 6), furMatC); cord2.position.set(0, 0.405, 0); charAxe.add(cord2);
+    charAxe.position.set(0, -0.33, 0.03); charAxe.rotation.z = -0.36; charAxe.visible = false; charAxe.userData.ghostSkip = true;
+    charRig.elbowR.add(charAxe);
+    charClub = new THREE.Group();
+    var clubShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.025, 0.62, 6), woodDarkMat); clubShaft.position.y = 0.20; charClub.add(clubShaft);
+    var clubKnob = new THREE.Mesh(new THREE.DodecahedronGeometry(0.075, 0), rockDarkMat); clubKnob.position.y = 0.49; clubKnob.scale.set(1, 1.15, 1); charClub.add(clubKnob);
+    charClub.position.set(0, -0.33, 0.03); charClub.rotation.z = -0.36; charClub.visible = true; charClub.userData.ghostSkip = true;
+    charRig.elbowR.add(charClub);
     // v3: 종족 의복을 입으면 몸 뒤에 두르개가 보인다
-    charClothMat = new THREE.MeshStandardMaterial({ map: scaleTex(canvasPBR.color, 4, 2), normalMap: scaleTex(canvasPBR.normal, 4, 2), color: 0x8f8f8f, roughness: 0.96, side: THREE.DoubleSide });
-    charCloth = new THREE.Mesh(new THREE.ConeGeometry(0.36, 0.66, 7, 1, true), charClothMat);
-    charCloth.position.set(0, 0.64, -0.13);
-    charCloth.rotation.x = 0.12;
-    charCloth.scale.set(1, 1, 0.75);
+    // v9: 두르개 — 등에 두르는 가죽 망토(두 쪽으로 갈라진 판). 등 뒤에서 몸을 덮되 팔·다리는 보이게
+    charClothMat = new THREE.MeshStandardMaterial({ map: scaleTex(canvasPBR.color, 4, 2), normalMap: scaleTex(canvasPBR.normal, 4, 2), color: 0x8a6a48, roughness: 0.96, side: THREE.DoubleSide });
+    charCloth = new THREE.Group();
+    [-1, 1].forEach(function (s) {
+      var panel = new THREE.Mesh(taperGeom(0.175, 0.035, 0.125, 0.07, 0.56), charClothMat);
+      panel.position.set(s * 0.085, 0.76, -0.135); panel.rotation.x = -0.17; panel.rotation.z = s * -0.05; panel.rotation.y = s * 0.12;
+      charCloth.add(panel);
+    });
     charCloth.visible = false;
-    charGroup.add(charCloth);
+    charCloth.userData.ghostSkip = true;
+    charBody.add(charCloth);
     shadowOn(charGroup);
     charGroup.position.copy(CHAR_POS);
     charGroup.rotation.y = -0.3;
     charGroup.scale.setScalar(1.12);
     scene.add(charGroup);
+    applyTribeBody();
   })();
+  // v9: 종족 체형 — 거인(크고 넓은 어깨) · 소인(작고 다부진 몸) · 평인(균형)
+  function applyTribeBody() {
+    var t = state.tribe || 'human';
+    var s = t === 'giant' ? [1.16, 1.12, 1.13] : (t === 'dwarf' ? [0.97, 0.805, 0.97] : [1.0, 1.0, 1.0]);
+    charBody.scale.set(s[0], s[1], s[2]);
+    charBodyTribe = t;
+    rebuildGhosts();
+  }
+  function syncCharWeapon() {
+    var hasAxe = !!(charAxe && charAxe.visible);
+    if (charClub) charClub.visible = !hasAxe;
+  }
+  // v9: 관절을 기본 자세로 되돌린다 — 매 프레임 tick 이 여기서부터 자세를 쌓는다
+  function resetRigPose() {
+    var r = charRig;
+    if (r.legL) r.legL.rotation.x = 0; if (r.legR) r.legR.rotation.x = 0;
+    if (r.kneeL) r.kneeL.rotation.x = 0; if (r.kneeR) r.kneeR.rotation.x = 0;
+    if (r.armL) { r.armL.rotation.x = 0; r.armL.rotation.z = -0.14; }
+    if (r.armR) { r.armR.rotation.x = 0; r.armR.rotation.z = 0.14; }
+    if (r.elbowL) r.elbowL.rotation.x = 0; if (r.elbowR) r.elbowR.rotation.x = 0;
+    if (r.torso) { r.torso.rotation.x = 0; r.torso.rotation.y = 0; r.torso.rotation.z = 0; }
+    if (r.head) { r.head.rotation.x = 0; r.head.rotation.y = 0; }
+  }
+  // v9: 구르기 잔상 — 현재 모습을 통째로 복제한 반투명 껍데기 2장(종족 색). 구를 때 charGroup 자리에 찍어 흐린다
+  function rebuildGhosts() {
+    for (var gi = 0; gi < ghostPool.length; gi++) { if (ghostPool[gi].parent) ghostPool[gi].parent.remove(ghostPool[gi]); }
+    ghostPool = []; ghostCursor = 0;
+    var tint = charBodyTribe === 'dwarf' ? 0x8fd8ff : (charBodyTribe === 'giant' ? 0xffc46a : 0xdfe9ff);
+    for (var i = 0; i < 2; i++) {
+      var mat = new THREE.MeshBasicMaterial({ color: tint, transparent: true, opacity: 0, depthWrite: false });
+      var g = charGroup.clone(true);
+      g.traverse(function (o) {
+        if (o.isMesh) { o.material = mat; o.castShadow = false; o.receiveShadow = false; o.renderOrder = 5; }
+        if (o.userData && o.userData.ghostSkip) o.visible = false;
+      });
+      g.visible = false;
+      g.userData = { life: 0, max: 0.26, mat: mat };
+      scene.add(g);
+      ghostPool.push(g);
+    }
+  }
+  function spawnRollGhost(life) {
+    if (!ghostPool.length) return;
+    var g = ghostPool[ghostCursor]; ghostCursor = (ghostCursor + 1) % ghostPool.length;
+    g.position.copy(charGroup.position); g.rotation.copy(charGroup.rotation); g.scale.copy(charGroup.scale);
+    g.userData.life = life || 0.26; g.userData.max = life || 0.26; g.visible = true;
+  }
+  function updateGhosts(dt) {
+    for (var i = 0; i < ghostPool.length; i++) {
+      var g = ghostPool[i]; if (!g.visible) continue;
+      g.userData.life -= dt;
+      if (g.userData.life <= 0) { g.visible = false; g.userData.mat.opacity = 0; continue; }
+      g.userData.mat.opacity = 0.20 * (g.userData.life / g.userData.max);
+    }
+  }
 
-  // ── 들토끼 / 야생 멧돼지 (v3: 같은 몸을 멧돼지로 바꿔 쓴다) ──
+  // ── 들토끼 / 야생 멧돼지 (v3: 같은 몸을 멧돼지로 바꿔 쓴다) — v9: 둥근 덩어리에서 비율·관절이 살아 있는 들짐승으로 재구축 ──
   var RABBIT_POS = new THREE.Vector3(-0.78, 0, 1.32);
-  var RABBIT_SCALE = 1.32;
+  var RABBIT_SCALE = 1.58;   // v9: 새 덜 둥근 들토끼 모델 — 2m 사람 옆에서도 들짐승으로 읽히게 살짝 키웠다
   var rabbit = new THREE.Group();
   var rTusks = null;
+  var rabbitRig = { head: null, earL: null, earR: null, legL: null, legR: null, body: null, foreL: null, foreR: null };
+  var rabbitMats = null;
   (function buildRabbit() {
-    var fur = new THREE.MeshStandardMaterial({ map: scaleTex(furPBR.color, 3, 2), normalMap: scaleTex(furPBR.normal, 3, 2), color: 0xb3a48e, roughness: 0.97, metalness: 0 });
-    var light = new THREE.MeshStandardMaterial({ map: scaleTex(furPBR.color, 3, 2), normalMap: scaleTex(furPBR.normal, 3, 2), color: 0xd6c8b2, roughness: 0.97, metalness: 0 });
+    var fur = new THREE.MeshStandardMaterial({ map: scaleTex(furPBR.color, 3, 2), normalMap: scaleTex(furPBR.normal, 3, 2), color: 0x9c8670, roughness: 0.97, metalness: 0 });
+    var light = new THREE.MeshStandardMaterial({ map: scaleTex(furPBR.color, 3, 2), normalMap: scaleTex(furPBR.normal, 3, 2), color: 0xc9b89e, roughness: 0.97, metalness: 0 });
     var dark = new THREE.MeshStandardMaterial({ color: 0x1e1712, roughness: 0.55 });
     var pink = new THREE.MeshStandardMaterial({ color: 0xa87a74, roughness: 0.88 });
-    var body = new THREE.Mesh(new THREE.SphereGeometry(0.29, 12, 9), fur);
-    body.scale.set(0.95, 0.9, 1.22); body.position.set(0, 0.36, 0); rabbit.add(body);
-    [-0.15, 0.15].forEach(function (x) {
-      var h = new THREE.Mesh(new THREE.SphereGeometry(0.17, 10, 8), fur);
-      h.scale.set(0.78, 0.95, 1.15); h.position.set(x, 0.3, -0.1); rabbit.add(h);
+    var body = new THREE.Group(); rabbit.add(body); rabbitRig.body = body;
+    // 몸통 — 앞가슴은 좁고 엉덩이는 둥글게 솟은 토끼 비율(구체 + 각진 가슴)
+    var torso = new THREE.Mesh(new THREE.SphereGeometry(0.23, 9, 7), fur);
+    torso.scale.set(0.82, 0.9, 1.3); torso.position.set(0, 0.40, -0.03); body.add(torso);
+    var backArch = new THREE.Mesh(new THREE.SphereGeometry(0.185, 8, 6), fur);
+    backArch.scale.set(0.86, 0.8, 1.1); backArch.position.set(0, 0.46, -0.16); body.add(backArch);
+    var chest = taperBox(0.25, 0.24, 0.20, 0.19, 0.22, light); chest.position.set(0, 0.29, 0.115); body.add(chest);
+    var chestFur = new THREE.Mesh(new THREE.SphereGeometry(0.145, 8, 6), light);
+    chestFur.scale.set(0.92, 1.0, 0.82); chestFur.position.set(0, 0.435, 0.175); body.add(chestFur);
+    // 뒷다리 — 큰 허벅지(haunch) + 긴 발(hop 관절)
+    [-1, 1].forEach(function (s) {
+      var leg = new THREE.Group(); leg.position.set(s * 0.125, 0.27, -0.14); body.add(leg);
+      var haunch = new THREE.Mesh(new THREE.SphereGeometry(0.15, 8, 6), fur);
+      haunch.scale.set(0.62, 1.05, 1.28); haunch.position.set(0, -0.02, -0.03); leg.add(haunch);
+      var shin = taperCyl(0.062, 0.042, 0.17, fur, 6); shin.position.set(0, -0.14, 0.0); shin.rotation.x = -0.25; leg.add(shin);
+      var foot = taperBox(0.082, 0.30, 0.068, 0.14, 0.06, fur); foot.position.set(0, -0.24, -0.05); leg.add(foot);
+      var paw = taperBox(0.09, 0.075, 0.078, 0.06, 0.03, light); paw.position.set(0, -0.27, 0.085); leg.add(paw);
+      if (s < 0) rabbitRig.legL = leg; else rabbitRig.legR = leg;
     });
-    var chest = new THREE.Mesh(new THREE.SphereGeometry(0.215, 10, 8), light);
-    chest.scale.set(0.95, 1.0, 1.0); chest.position.set(0, 0.4, 0.14); rabbit.add(chest);
-    var head = new THREE.Mesh(new THREE.SphereGeometry(0.175, 12, 9), fur);
-    head.scale.set(0.98, 0.94, 1.08); head.position.set(0, 0.64, 0.3); rabbit.add(head);
-    var muzzle = new THREE.Mesh(new THREE.SphereGeometry(0.1, 9, 7), light);
-    muzzle.scale.set(1, 0.82, 1.05); muzzle.position.set(0, 0.595, 0.43); rabbit.add(muzzle);
-    var nose = new THREE.Mesh(new THREE.SphereGeometry(0.032, 6, 5), pink);
-    nose.position.set(0, 0.61, 0.525); rabbit.add(nose);
-    [-0.085, 0.085].forEach(function (x) {
-      var ear = new THREE.Mesh(new THREE.ConeGeometry(0.052, 0.46, 6), fur);
-      ear.position.set(x, 0.94, 0.2); ear.rotation.set(-0.14, 0, -x * 1.5); ear.userData.ear = true; rabbit.add(ear);
-      var earIn = new THREE.Mesh(new THREE.ConeGeometry(0.026, 0.32, 5), pink);
-      earIn.position.set(x * 0.96, 0.93, 0.235); earIn.rotation.set(-0.14, 0, -x * 1.5); earIn.userData.ear = true; rabbit.add(earIn);
+    // 앞다리 — 가슴에서 곧게 선 가느다란 두 다리
+    [-1, 1].forEach(function (s) {
+      var fore = new THREE.Group(); fore.position.set(s * 0.085, 0.33, 0.205); body.add(fore);
+      var fleg = taperCyl(0.042, 0.03, 0.22, fur, 6); fore.add(fleg);
+      var fpaw = taperBox(0.072, 0.10, 0.058, 0.06, 0.045, light); fpaw.position.set(0, -0.245, 0.02); fore.add(fpaw);
+      if (s < 0) rabbitRig.foreL = fore; else rabbitRig.foreR = fore;
     });
-    // 멧돼지 귀 (멧돼지일 때만 보인다)
+    // 머리 — 두개골 · 앞으로 좁아지는 주둥이 · 코 · 눈 · 볼 털
+    var headG = new THREE.Group(); headG.position.set(0, 0.60, 0.255); body.add(headG); rabbitRig.head = headG;
+    var head = new THREE.Mesh(new THREE.SphereGeometry(0.145, 9, 7), fur);
+    head.scale.set(0.94, 0.9, 1.04); head.position.set(0, 0.02, 0); headG.add(head);
+    var muzzle = taperBox(0.082, 0.07, 0.118, 0.10, 0.14, light); muzzle.position.set(0, -0.06, 0.03); muzzle.rotation.x = -Math.PI / 2; headG.add(muzzle);
+    var nose = new THREE.Mesh(new THREE.DodecahedronGeometry(0.032, 0), pink); nose.position.set(0, -0.008, 0.185); nose.scale.set(1.1, 0.85, 0.8); headG.add(nose);
+    [-1, 1].forEach(function (s) {
+      var eye = new THREE.Mesh(new THREE.SphereGeometry(0.028, 7, 5), dark); eye.position.set(s * 0.098, 0.035, 0.075); eye.scale.set(0.6, 1.05, 1); headG.add(eye);
+      var glint = new THREE.Mesh(new THREE.SphereGeometry(0.011, 5, 4), new THREE.MeshBasicMaterial({ color: 0xfff2dc }));
+      glint.position.set(s * 0.112, 0.05, 0.082); headG.add(glint);
+      var cheek = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.13, 4), fur); cheek.position.set(s * 0.12, -0.03, 0.015); cheek.rotation.set(0, 0, s * 2.1); headG.add(cheek);
+    });
+    // 귀 — 길고 끝이 좁아지는 토끼 귀(피벗이 있어 쫑긋/납작하게 움직인다) + 안쪽 분홍
+    [-1, 1].forEach(function (s) {
+      var earP = new THREE.Group(); earP.position.set(s * 0.058, 0.125, -0.01); earP.rotation.set(-0.12, 0, s * 0.16); headG.add(earP);
+      var ear = taperBox(0.06, 0.042, 0.028, 0.022, 0.42, fur); ear.position.set(0, 0, 0); earP.add(ear);
+      var earIn = taperBox(0.028, 0.014, 0.012, 0.01, 0.31, pink); earIn.position.set(0, 0.03, 0.016); earP.add(earIn);
+      earP.userData.ear = true;
+      if (s < 0) rabbitRig.earL = earP; else rabbitRig.earR = earP;
+    });
+    // 멧돼지 귀 · 갈기 (멧돼지일 때만 보인다)
     var boarEars = new THREE.Group();
-    [-0.1, 0.1].forEach(function (x) {
-      var be = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.2, 5), fur);
-      be.position.set(x, 0.79, 0.24); be.rotation.set(-0.5, 0, -x * 0.9); boarEars.add(be);
+    [-1, 1].forEach(function (s) {
+      var be = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.14, 4), fur);
+      be.position.set(s * 0.095, 0.115, 0.015); be.rotation.set(-0.15, 0, s * -0.5); boarEars.add(be);
     });
-    boarEars.visible = false; boarEars.userData.boarEar = true; rabbit.add(boarEars);
-    [-0.095, 0.095].forEach(function (x) {
-      var e = new THREE.Mesh(new THREE.SphereGeometry(0.026, 6, 5), dark); e.position.set(x, 0.685, 0.42); rabbit.add(e);
-    });
-    var tail = new THREE.Mesh(new THREE.SphereGeometry(0.095, 8, 6), light);
-    tail.position.set(0, 0.4, -0.39); rabbit.add(tail);
-    [-0.17, 0.17].forEach(function (x) {
-      var f = new THREE.Mesh(new THREE.SphereGeometry(0.105, 8, 6), fur);
-      f.scale.set(0.85, 0.5, 1.55); f.position.set(x, 0.06, 0.08); rabbit.add(f);
-    });
-    [-0.11, 0.11].forEach(function (x) {
-      var f2 = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), fur);
-      f2.scale.set(0.9, 0.6, 1.2); f2.position.set(x, 0.07, 0.33); rabbit.add(f2);
-    });
+    for (var mi = 0; mi < 5; mi++) {
+      var mane = new THREE.Mesh(new THREE.ConeGeometry(0.045 - mi * 0.004, 0.14, 4), fur);
+      mane.position.set(0, 0.57 - mi * 0.035, 0.13 - mi * 0.105); mane.rotation.x = -0.55; boarEars.add(mane);
+    }
+    boarEars.visible = false; boarEars.userData.boarEar = true; body.add(boarEars);
+    // 꼬리 — 각진 솜뭉치
+    var tail = new THREE.Mesh(new THREE.IcosahedronGeometry(0.085, 0), light);
+    tail.position.set(0, 0.42, -0.40); tail.scale.set(1.05, 1.05, 0.9); body.add(tail);
     // v3: 멧돼지의 엄니 (멧돼지 전투에서만 보인다)
     rTusks = new THREE.Group();
-    [-0.09, 0.09].forEach(function (x) {
-      var tk = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.2, 5), mat(0xe8e0cc));
-      tk.position.set(x, 0.545, 0.49); tk.rotation.x = -1.0; tk.rotation.z = x > 0 ? -0.35 : 0.35; rTusks.add(tk);
+    [-1, 1].forEach(function (s) {
+      var tk = new THREE.Mesh(new THREE.ConeGeometry(0.026, 0.18, 5), mat(0xe8e0cc));
+      tk.position.set(s * 0.07, 0.585, 0.39); tk.rotation.set(-0.9, 0, s * -0.34); rTusks.add(tk);
+      var tk2 = new THREE.Mesh(new THREE.ConeGeometry(0.022, 0.24, 5), mat(0xe8e0cc));
+      tk2.position.set(s * 0.087, 0.085, 0.18); tk2.rotation.set(-0.55, 0, s * 0.9); headG.add(tk2); tk2.userData.boarTusk = true; tk2.visible = false;
     });
-    rTusks.visible = false; rabbit.add(rTusks);
-    rabbit.userData.mats = { fur: fur, light: light, pink: pink };
+    rTusks.visible = false; rTusks.userData.boarTusk = true; body.add(rTusks);
+    rabbitMats = { fur: fur, light: light, pink: pink, dark: dark };
+    rabbit.userData.mats = rabbitMats;
     shadowOn(rabbit);
     rabbit.position.copy(RABBIT_POS);
     rabbit.scale.setScalar(RABBIT_SCALE);
@@ -2083,6 +2257,144 @@
   })();
   var rabbitEars = [];
   rabbit.traverse(function (o) { if (o.userData && o.userData.ear) { o.userData.baseRx = o.rotation.x; rabbitEars.push(o); } });
+
+  // ═════════════════════ v9: 평화 구역(불빛 경계) · 불이 약해지면 들쥐부터 슬쓸 다가온다 ═════════════════════
+  //  · 불이 타오르는 동안: 모닥불 빛 반경(SAFE_R) 안은 평화 구역 — 몬스터는 바깥쪽 사냥터(ARENA) 필드에 머문다.
+  //  · 불이 약해지면: 들쥐들이 사냥터를 빠져나와 불빛 경계 바깥까지 기여 들어온다.
+  //  · 불이 꺼지면: 들쥐가 더 가까이(불꺼진 모닥불 주변) 기어오고, 들토끼가 뒤따라 합류. (기존 원시 생태계 연쇄:
+  //    ① 식량 냄새 → 들쥐·멧돼지 → ② 들쥐 냄새 → 여우·살쾡이 → ③ 소동 → 늑대. v9는 모델이 있는 들쥐·들토끼까지만,
+  //    뒤 단계는 CRITTER_ORDER 로 확장 자리만 열어 둔다. 숫자는 일절 표시하지 않는다.)
+  var SAFE_R_MAX = 4.4;
+  var safeRing = new THREE.Mesh(new THREE.RingGeometry(0.885, 1.0, 56), new THREE.MeshBasicMaterial({ color: 0xffb066, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }));
+  safeRing.rotation.x = -Math.PI / 2; safeRing.position.y = 0.028; safeRing.visible = false; safeRing.renderOrder = 1; scene.add(safeRing);
+  function safeRadius() {
+    var fk = Math.max(0, Math.min(1, state.fire / D.fire.max));
+    return SAFE_R_MAX * (0.5 + 0.5 * fk);
+  }
+  function makeMouseModel() {
+    var g = new THREE.Group();
+    var furM = new THREE.MeshStandardMaterial({ color: 0x4a423a, roughness: 0.95 });
+    var bellyM = new THREE.MeshStandardMaterial({ color: 0x7d7265, roughness: 0.95 });
+    var pinkM = new THREE.MeshStandardMaterial({ color: 0xb08678, roughness: 0.85 });
+    var eyeM = new THREE.MeshBasicMaterial({ color: 0xe8dcc0 });
+    var body = new THREE.Mesh(new THREE.SphereGeometry(0.085, 7, 5), furM); body.scale.set(0.85, 0.82, 1.5); body.position.set(0, 0.10, -0.02); g.add(body);
+    var head = new THREE.Mesh(new THREE.SphereGeometry(0.055, 7, 5), furM); head.scale.set(0.9, 0.85, 1.15); head.position.set(0, 0.115, 0.125); g.add(head);
+    var snout = new THREE.Mesh(new THREE.ConeGeometry(0.032, 0.075, 5), bellyM); snout.rotation.x = Math.PI / 2; snout.position.set(0, 0.098, 0.185); g.add(snout);
+    var nose = new THREE.Mesh(new THREE.SphereGeometry(0.014, 5, 4), pinkM); nose.position.set(0, 0.098, 0.225); g.add(nose);
+    [-1, 1].forEach(function (s) {
+      var ear = new THREE.Mesh(new THREE.SphereGeometry(0.034, 6, 4), furM); ear.scale.set(1, 1.05, 0.38); ear.position.set(s * 0.045, 0.168, 0.085); ear.rotation.z = s * -0.25; g.add(ear);
+      var eye = new THREE.Mesh(new THREE.SphereGeometry(0.010, 5, 4), eyeM); eye.position.set(s * 0.03, 0.125, 0.168); g.add(eye);
+      var paw = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.02, 0.05), pinkM); paw.position.set(s * 0.05, 0.02, 0.09); g.add(paw);
+      var hp = new THREE.Mesh(new THREE.SphereGeometry(0.036, 6, 4), furM); hp.scale.set(0.8, 0.9, 1.3); hp.position.set(s * 0.06, 0.045, -0.09); g.add(hp);
+    });
+    var tailPts = [new THREE.Vector3(0, 0.10, -0.14), new THREE.Vector3(0.05, 0.075, -0.27), new THREE.Vector3(0.12, 0.065, -0.38), new THREE.Vector3(0.20, 0.06, -0.46)];
+    var tail = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(tailPts), 8, 0.010, 5, false), pinkM); g.add(tail);
+    shadowOn(g);
+    return g;
+  }
+  function makeAmbientRabbitModel() {
+    var g = new THREE.Group();
+    var furM = new THREE.MeshStandardMaterial({ color: 0x8a7a68, roughness: 0.96 });
+    var bellyM = new THREE.MeshStandardMaterial({ color: 0xbfae94, roughness: 0.96 });
+    var body = new THREE.Mesh(new THREE.SphereGeometry(0.15, 8, 6), furM); body.scale.set(0.82, 0.9, 1.35); body.position.set(0, 0.24, 0); g.add(body);
+    var head = new THREE.Mesh(new THREE.SphereGeometry(0.095, 8, 6), furM); head.position.set(0, 0.40, 0.17); g.add(head);
+    var muzzle = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.1, 5), bellyM); muzzle.rotation.x = Math.PI / 2; muzzle.position.set(0, 0.385, 0.25); g.add(muzzle);
+    [-1, 1].forEach(function (s) {
+      var ear = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.26, 0.022), furM); ear.position.set(s * 0.038, 0.56, 0.14); ear.rotation.z = s * 0.14; ear.rotation.x = -0.12; g.add(ear);
+      var haunch = new THREE.Mesh(new THREE.SphereGeometry(0.095, 7, 5), furM); haunch.scale.set(0.62, 1.0, 1.25); haunch.position.set(s * 0.085, 0.17, -0.09); g.add(haunch);
+      var foot = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.035, 0.19), furM); foot.position.set(s * 0.085, 0.02, 0.02); g.add(foot);
+      var eye = new THREE.Mesh(new THREE.SphereGeometry(0.018, 5, 4), new THREE.MeshBasicMaterial({ color: 0x0c0906 })); eye.position.set(s * 0.06, 0.42, 0.24); g.add(eye);
+    });
+    var tail = new THREE.Mesh(new THREE.IcosahedronGeometry(0.055, 0), bellyM); tail.position.set(0, 0.27, -0.21); g.add(tail);
+    shadowOn(g);
+    return g;
+  }
+  // 기존 확정 생태계 순서(들쥐 → 들토끼 → 여우·살쾡이 → 늑대; 큰 놈은 용량·깊은 어둠 뒤) — v9는 앞의 둘만 모델
+  var CRITTER_ORDER = ['mouse', 'rabbit', 'fox', 'lynx', 'wolf'];
+  var CRITTER_CFG = {
+    mouse: { n: 4, creep: 0.50, retreat: 1.5, stageAt: 1 },
+    rabbit: { n: 2, creep: 0.62, retreat: 1.7, stageAt: 3 }
+  };
+  var critters = [], critterState = { darkT: 0, lastHint: 0, hintCd: 0 };
+  function initCritters() {
+    if (critters.length) return;
+    CRITTER_ORDER.forEach(function (kind) {
+      var cfg = CRITTER_CFG[kind]; if (!cfg) return;
+      for (var i = 0; i < cfg.n; i++) {
+        var g = kind === 'mouse' ? makeMouseModel() : makeAmbientRabbitModel();
+        g.visible = false; scene.add(g);
+        var a = (i / cfg.n) * Math.PI * 2 + (kind === 'mouse' ? 0.4 : 1.7);
+        var hr = ARENA.r - (kind === 'mouse' ? 0.55 + (i % 2) * 0.45 : 1.05);
+        var hx = ARENA.x + Math.cos(a) * hr, hz = ARENA.z + Math.sin(a) * hr;
+        critters.push({ kind: kind, g: g, x: hx, z: hz, hx: hx, hz: hz, yaw: Math.atan2(FIRE_POS.x - hx, FIRE_POS.z - hz), t: i * 1.37, cyc: (i * 0.29) % 1, moving: false, spd: 0 });
+      }
+    });
+  }
+  function updateCritters(dt, t) {
+    initCritters();
+    if (!critters.length) return;
+    var fk = Math.max(0, Math.min(1, state.fire / D.fire.max));
+    var on = state.opened && !!state.tribe && !battle.active && !opening.active;
+    var stage = fk < 0.02 ? 3 : (fk < 0.42 ? 2 : (fk < 0.70 ? 1 : 0));
+    if (stage === 3) critterState.darkT += dt; else critterState.darkT = Math.max(0, critterState.darkT - dt * 1.5);
+    // 한 줄 안내(숫자 없음) — 단계가 바뀔 때 한 번씩
+    if (on && stage !== critterState.lastHint) {
+      if (stage === 2) toast('🐭 불빛이 줄자 들쥐들이 어둠에서 슬쓸 기여 나온다… 불씨를 살리자', 2800);
+      else if (stage === 3) toast('🐭🐇 불이 꺼졌다 — 들쥐에 이어 들토끼도 거점으로 다가온다', 3000);
+      critterState.lastHint = stage;
+    }
+    var sR = safeRadius();
+    for (var i = 0; i < critters.length; i++) {
+      var c = critters[i], cfg = CRITTER_CFG[c.kind];
+      if (!on) { c.g.visible = false; continue; }
+      c.g.visible = true;
+      // 목표 거리(모닥불에서) — 평소엔 사냥터 자기 자리, 접근 단계에선 불빛 경계 바깥
+      var active = (stage >= cfg.stageAt) || (c.kind === 'mouse' && stage === 2);
+      var dxf = c.hx - FIRE_POS.x, dzf = c.hz - FIRE_POS.z, dl = Math.sqrt(dxf * dxf + dzf * dzf) || 1;
+      var dirx = dxf / dl, dirz = dzf / dl;
+      var tx, tz, spd;
+      if (active) {
+        var tr;
+        if (c.kind === 'mouse') tr = stage === 3 ? Math.max(1.5, sR + 0.75 - critterState.darkT * 0.045) : sR + 0.55;
+        else tr = stage === 3 ? Math.max(2.4, sR + 1.7 - critterState.darkT * 0.03) : sR + 2.6;
+        tx = FIRE_POS.x + dirx * tr; tz = FIRE_POS.z + dirz * tr;
+        spd = cfg.creep;
+      } else {
+        tx = c.hx; tz = c.hz; spd = cfg.retreat;
+      }
+      var mdx = tx - c.x, mdz = tz - c.z, md = Math.sqrt(mdx * mdx + mdz * mdz);
+      // 종종걸음 — 접근 중에는 잠깐 걷고 잠깐 얼어붙는다. 사람이 코앞이면 얼어붙는다
+      var pdx = player.x - c.x, pdz = player.z - c.z, pdist = Math.sqrt(pdx * pdx + pdz * pdz);
+      c.t += dt; c.cyc += dt;
+      var scared = active && pdist < (c.kind === 'mouse' ? 1.7 : 2.6);   // 다가오는 중일 때만 사람을 보고 엄어붙는다(돌아갈 땐 멈추지 않는다)
+      c.moving = false;
+      if (md > 0.12 && !scared) {
+        var bursting = active && stage < 3 ? ((c.cyc % 1.0) < 0.55) : true;
+        if (bursting) { c.moving = true; }
+      }
+      if (c.moving) {
+        var mv = Math.min(md, spd * dt);
+        c.x += mdx / md * mv; c.z += mdz / md * mv;
+        c.yaw += wrapAngle(Math.atan2(mdx, mdz) - c.yaw) * (1 - Math.exp(-dt * 6));
+      } else if (scared) {
+        c.yaw += wrapAngle(Math.atan2(pdx, pdz) - c.yaw) * (1 - Math.exp(-dt * 5));
+      } else if (active) {
+        c.yaw += wrapAngle(Math.atan2(FIRE_POS.x - c.x, FIRE_POS.z - c.z) - c.yaw) * (1 - Math.exp(-dt * 3));
+      }
+      // 모델 배치 — 들쥐는 낮게 기듯 종종걸음, 들토끼는 가볍게 폴짝
+      var hopY = 0, tilt = 0;
+      if (c.kind === 'mouse') {
+        hopY = c.moving ? Math.abs(Math.sin(t * 16 + i)) * 0.012 : 0.004 * Math.sin(t * 2.2 + i);
+        tilt = c.moving ? Math.sin(t * 16 + i) * 0.06 : 0;
+        c.g.scale.setScalar(1.0 + (stage === 3 ? 0.08 : 0));
+      } else {
+        hopY = c.moving ? Math.abs(Math.sin(t * 7.5 + i)) * 0.075 : 0;
+        tilt = c.moving ? -0.10 : 0.04 * Math.sin(t * 2 + i);
+      }
+      c.g.position.set(c.x, hopY, c.z);
+      c.g.rotation.set(tilt, c.yaw, c.kind === 'mouse' && c.moving ? Math.sin(t * 8 + i) * 0.08 : 0);
+    }
+  }
 
   // ── 작업대(제작 버튼의 3D 설거지) ──
   var workbenchProc = (function workbench() {
@@ -2160,6 +2472,8 @@
   // v8(15:09 지시): 기본 이동을 경쾌한 달리기 기준으로 올리고, 웅크리기일 때만 조용히 천천히
   var WALK_SPEED = 2.6, RUN_SPEED = 4.0, CROUCH_SPEED = 0.95;
   var BOUND_C = { x: 0, z: -0.35 }, BOUND_R = 8.3, CAM_BOUND_R = 9.8;
+  // v9(22:25~22:26 지시): 거점(모닥불)과 분리된 전용 사냥터(전투 필드) — 모닥불에서 약 8.7m 떨어진 탁 트인 마른풀 초원
+  var ARENA = { x: 7.4, z: 4.4, r: 3.7 };
   var FOLLOW_DIST = 4.4, FOLLOW_LOOK_H = 1.18, FOLLOW_PITCH = 0.40;
   var CAM_PITCH_MIN = 0.12, CAM_PITCH_MAX = 0.95;
   // v8: 지도 축소·확대(두 손가락 핀치 · 마우스 휠 · +/- 키) — 따라가는 카메라 거리 배율(1 = 기본 3인칭, 클수록 멀리 조감)
@@ -2808,6 +3122,72 @@
     buildTuftField();
     buildFarForest();
     addDecals();
+    buildHuntField();   // v9: 거점과 분리된 사냥터(전투 필드) — 마른풀 초원·흙길·경계 표지
+  }
+  // ═════════════════════ v9: 사냥터 초원(전투 필드) ═════════════════════
+  //  · 모닥불 거점(초록 이끼 흙)에서 약 8.7m 떨어진 곳에 탁 트인 원형 초원을 만든다.
+  //  · 밟혀 누렇게 뜨 마른풀 바닥(가장자리 페이드) + 거점에서 이어지는 흙길 자국 + 입구 사냥 깃발 +
+  //    둘레 경계 돌·바위·풀숲 + 뒤쪽 원경 나무들. 필드 안에는 충돌 장애물을 두지 않는다(넉넉한 교전 공간).
+  var huntFieldBuilt = false;
+  function buildHuntField() {
+    if (huntFieldBuilt) return;
+    huntFieldBuilt = true;
+    // ① 마른풀 바닥 패치
+    var cv = paintCanvas(256, function (u, v) {
+      var dx = u - 0.5, dy = v - 0.5, r = Math.sqrt(dx * dx + dy * dy) * 2;
+      var n = fbm(u * 5, v * 5, 3, 5, 811), fine = fbm(u * 26, v * 26, 2, 26, 823);
+      var dry = clamp01(n * 0.6 + fine * 0.4);
+      var c = mix3([112, 104, 62], [176, 154, 94], dry);
+      var worn = clamp01(1.05 - r * 2.1);
+      c = mix3(c, [156, 128, 86], worn * 0.40);
+      var edge = clamp01((0.98 - r) / 0.32);
+      var a = clamp01(edge * (0.55 + 0.45 * n)) * 0.9;
+      return [c[0], c[1], c[2], Math.round(a * 255)];
+    });
+    var patchTex = new THREE.CanvasTexture(cv); patchTex.colorSpace = THREE.SRGBColorSpace; patchTex.anisotropy = MAX_ANISO;
+    var patchMat = new THREE.MeshStandardMaterial({ map: patchTex, transparent: true, roughness: 1.0, metalness: 0, depthWrite: false });
+    var patch = new THREE.Mesh(new THREE.CircleGeometry(ARENA.r + 1.0, 48), patchMat);
+    patch.rotation.x = -Math.PI / 2; patch.position.set(ARENA.x, 0.018, ARENA.z); patch.receiveShadow = true;
+    scene.add(patch);
+    // ② 거점 → 사냥터 입구 흙길 자국(얇은 누른 흙 패치들)
+    var trailMat = new THREE.MeshStandardMaterial({ map: patchTex, color: 0xd8b98c, transparent: true, opacity: 0.85, roughness: 1.0, metalness: 0, depthWrite: false });
+    [[2.5, 2.2, 1.5, 1.1, 0.5], [3.5, 2.56, 1.5, 1.1, 0.9], [4.5, 2.95, 1.5, 1.2, 0.7], [5.35, 3.34, 1.4, 1.2, 0.9]].forEach(function (p) {
+      var seg = new THREE.Mesh(new THREE.PlaneGeometry(p[2], p[3]), trailMat);
+      seg.rotation.x = -Math.PI / 2; seg.rotation.z = p[4]; seg.position.set(p[0], 0.015, p[1]);
+      scene.add(seg);
+    });
+    // ③ 입구 사냥 깃발(나무 기둥 + 붉은 천)
+    var flag = new THREE.Group();
+    var pole = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.05, 2.0, 6), woodDarkMat); pole.position.y = 1.0; flag.add(pole);
+    var clothMat = new THREE.MeshStandardMaterial({ map: scaleTex(canvasPBR.color, 2, 2), color: 0xa23c2c, roughness: 0.95, side: THREE.DoubleSide });
+    var cloth = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.32, 0.024), clothMat); cloth.position.set(0.30, 1.68, 0); flag.add(cloth);
+    var skullBone = new THREE.Mesh(new THREE.DodecahedronGeometry(0.075, 0), new THREE.MeshStandardMaterial({ color: 0xd8cfb8, roughness: 0.8 })); skullBone.position.set(0, 2.06, 0); skullBone.scale.set(1, 1.1, 0.8); flag.add(skullBone);
+    shadowOn(flag); flag.position.set(4.95, 0, 2.85); flag.rotation.y = -0.5; scene.add(flag);
+    // ④ 둘레 경계 표식 — 입구(거점 쪽)는 비우고 돌·바위·풀숲을 고리처럼(충돌 없음)
+    var ringN = 16;
+    for (var ri = 0; ri < ringN; ri++) {
+      var a = (ri / ringN) * Math.PI * 2 + 0.18;
+      var rr = ARENA.r + 0.55 + (ri % 3) * 0.16;
+      var sx2 = ARENA.x + Math.cos(a) * rr, sz2 = ARENA.z + Math.sin(a) * rr;
+      if (Math.hypot(sx2 - 4.95, sz2 - 2.85) < 1.4) continue;   // 입구
+      var mdl = (ri % 4 === 0) ? 'rock_small_b' : ((ri % 4 === 1) ? 'rock_small_a' : ((ri % 4 === 2) ? 'bush_b' : 'grass_tuft'));
+      if (!MODELS[mdl]) continue;
+      var o = mdl === 'grass_tuft' ? { w: 0.85 } : { w: mdl === 'bush_b' ? 0.85 : 0.55 };
+      var g = propAt(scene, mdl, o, sx2, 0, sz2, a * 2.1 + ri);
+      if (g) decorProps.push({ g: g, d: { m: mdl, o: o, p: [sx2, 0, sz2], r: a * 2.1 + ri, nd: true } });
+    }
+    // ⑤ 필드 안쪽에 성긴 풀숲 몇 포기(충돌 없음 — 밟고 지나간다)
+    [[6.0, 4.0, 0.8], [8.6, 5.5, 0.9], [7.9, 2.6, 0.75], [9.3, 4.0, 0.8], [6.8, 6.5, 0.85]].forEach(function (p, i) {
+      if (!MODELS.grass_tuft) return;
+      var gg = propAt(scene, 'grass_tuft', { w: p[2] }, p[0], 0, p[1], i * 1.7);
+      if (gg) decorProps.push({ gg: 1, g: gg, d: { m: 'grass_tuft', o: { w: p[2] }, p: [p[0], 0, p[1]], r: i * 1.7, nd: true } });
+    });
+    // ⑥ 사냥터 뒤쪽 원경 — 숲 가장자리 나무들(필드 밖, 충돌 없음)
+    [[11.6, 6.4, 'pine_a', 4.0], [13.0, 4.0, 'oak_b', 3.5], [12.2, 8.8, 'pine_c', 4.3], [9.4, 9.9, 'oak_a', 3.5], [13.6, 7.0, 'pine_b', 4.1], [7.0, 10.7, 'pine_a', 3.9], [10.6, 11.2, 'pine_c', 4.4]].forEach(function (t, i) {
+      if (!MODELS[t[2]]) return;
+      var g2 = propAt(scene, t[2], { h: t[3] }, t[0], 0, t[1], i * 1.3);
+      if (g2) decorProps.push({ g: g2, d: { m: t[2], o: { h: t[3] }, p: [t[0], 0, t[1]], r: i * 1.3 } });
+    });
   }
   // v6: 미배치 예비 모델 5종 중 rock_d·grass_tuft·fence_a 는 장식으로 배치하고,
   //     tent_open·campfire_pit 는 MODEL_FILES 에서 빼 요청을 2건 줄였다(파일은 assets 에 보존)
@@ -3075,7 +3455,8 @@
     fireVis = 0.15;
     toast('🔥 모닥불에 불이 붙었다 — 거점이 열렸다!', 2400);
     saveState(); renderHud();
-    setTimeout(function () { toast('불씨는 계속 줄어든다 — 모닥불을 탭해 장작을 넣자', 2600); }, 3000);
+    var seq0 = toastSeq;   // v9: 3초 뒤 안내가 그 사이 다른 토스트(종족 변경 등)를 덮지 않게
+    setTimeout(function () { if (toastSeq === seq0) toast('불씨는 계속 줄어든다 — 모닥불을 탭해 장작을 넣자', 2600); }, 3000);
   }
 
   // ───────────────────────── 채집 ─────────────────────────
@@ -3179,18 +3560,24 @@
     guardRegen: 1.15
   };
   var FOE_DEF = {
-    rabbit: { scale: RABBIT_SCALE, r: 0.38, move: 2.05, windBasic: 0.56, windCharge: 0.98, strikeBasic: 0.95, strikeCharge: 2.55, speedBasic: 4.8, speedCharge: 8.6, hitR: 1.0, recover: 0.56, stagger: 1.5, alertY: 1.18 },
-    boar:   { scale: RABBIT_SCALE * 1.55, r: 0.54, move: 1.85, windBasic: 0.72, windCharge: 1.18, strikeBasic: 1.05, strikeCharge: 3.05, speedBasic: 4.4, speedCharge: 7.8, hitR: 1.22, recover: 0.80, stagger: 1.35, alertY: 1.82 }
+    rabbit: { scale: RABBIT_SCALE, r: 0.42, move: 2.05, windBasic: 0.56, windCharge: 0.98, strikeBasic: 0.95, strikeCharge: 2.55, speedBasic: 4.8, speedCharge: 8.6, hitR: 1.0, recover: 0.56, stagger: 1.5, alertY: 1.42 },
+    boar:   { scale: RABBIT_SCALE * 1.42, r: 0.56, move: 1.85, windBasic: 0.72, windCharge: 1.18, strikeBasic: 1.05, strikeCharge: 3.05, speedBasic: 4.4, speedCharge: 7.8, hitR: 1.22, recover: 0.80, stagger: 1.35, alertY: 2.05 }
   };
   var foe = { kind: 'rabbit', x: 0, z: 0, yaw: 0, r: 0.38, state: 'none', t: 0, dur: 0, seq: 0, atkKind: 'basic',
               dirX: 0, dirZ: 1, strikeD: 0, strikeMax: 0, struck: false, kbx: 0, kbz: 0, cd: 0,
               glow: 0, hitFlash: 0, dissolve: 0, alertText: '', alertCls: '', _lockDir: false };
   var rtPaused = false;   // 검수용(스크린샷 순간 정지)
+  // v9: 구르기 선입력 버퍼(초) · 히트스톱 길이(초)
+  var ROLL_BUFFER = 0.22;
+  var HITSTOP = { basic: 0.045, heavy: 0.085, dash: 0.06, kill: 0.12 };
   var rt = { phase: 'none', over: null, finDelay: 0, overShown: false, lock: 0, invuln: 0, guard: false, guardStart: -99, guardRegen: 0,
              guardWasOn: false, guardTapAt: 0, camAlign: 0,
              atkCd: 0, cdS1: 0, cdS2: 0, cdRoll: 0, cdFlee: 0, rollCharges: 1, rollDur: 0.42, rollSpd: 6.2,
              action: null, dashT: 0, dashX: 0, dashZ: 1, dashHit: false, rollT: 0, rollX: 0, rollZ: 1, rollSpin: 0,
-             shake: 0, hurt: 0, clock: 0, _toastTimer: 0 };
+             shake: 0, hurt: 0, clock: 0, _toastTimer: 0,
+             // v9
+             hitstop: 0, rollBuf: 0, bufX: 0, bufZ: 1, chainT: 0, chainArmed: false, rollGhostT: 0, sparkT: 0,
+             lastDrag: -99, autoHold: 0, slashT: 0, slashDur: 0.2, slashKind: 'basic', shock: 0, slashCount: 0, rollCount: 0 };
 
   function foeDef() { return FOE_DEF[foe.kind] || FOE_DEF.rabbit; }
   // 받침 유무에 맞춰 '을/를' 조사 — '도약 박치기를', '들이받기를'처럼 자연스럽게
@@ -3250,6 +3637,109 @@
   var foeRing = new THREE.Mesh(new THREE.RingGeometry(0.6, 0.82, 28), new THREE.MeshBasicMaterial({ color: 0xff5a2a, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false }));
   foeRing.rotation.x = -Math.PI / 2; foeRing.position.y = 0.032; foeRing.visible = false; foeRing.renderOrder = 2; scene.add(foeRing);
 
+  // ═════════════════════ v9: 전투 연출 FX — 슬래시 아크 · 충격파/오라/연계/카운터 링 · 거인 실드 · 적 돌진선 ═════════════════════
+  function makeArcMesh(inner, outer, halfRad, color) {
+    var g = new THREE.RingGeometry(inner, outer, 22, 1, -Math.PI / 2 - halfRad, halfRad * 2);
+    var m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: color || 0xffe2b0, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending }));
+    m.rotation.x = -Math.PI / 2; m.visible = false; m.renderOrder = 8;
+    return m;
+  }
+  var slashGroup = new THREE.Group(); scene.add(slashGroup);
+  var slashWide = makeArcMesh(0.55, 1.95, 1.05, 0xffdc9a); slashGroup.add(slashWide);
+  var slashEdge = makeArcMesh(1.62, 1.95, 1.02, 0xfff2d0); slashGroup.add(slashEdge);
+  slashGroup.visible = false;
+  function makeGroundRing(rIn, rOut, color) {
+    var m = new THREE.Mesh(new THREE.RingGeometry(rIn, rOut, 36), new THREE.MeshBasicMaterial({ color: color, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }));
+    m.rotation.x = -Math.PI / 2; m.position.y = 0.035; m.visible = false; m.renderOrder = 3; scene.add(m); return m;
+  }
+  var shockRing = makeGroundRing(0.5, 0.68, 0xf0c070);      // 거인 구르기 충격파
+  var auraRing = makeGroundRing(0.50, 0.58, 0x9fe0ff);      // 소인 1초 회피 오라
+  var chainRing = makeGroundRing(0.68, 0.75, 0xffe08a);      // 평인 연계 타이밍 링
+  var counterRing = makeGroundRing(0.82, 0.92, 0xffd45a);    // 적 휘청·빈틈 카운터 찬스
+  var shieldMesh = new THREE.Mesh(new THREE.SphereGeometry(0.66, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffb45a, transparent: true, opacity: 0, depthWrite: false, side: THREE.BackSide, blending: THREE.AdditiveBlending }));
+  shieldMesh.visible = false; shieldMesh.position.y = 0.85; shieldMesh.renderOrder = 4; scene.add(shieldMesh);
+  var foeLine = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 1), new THREE.MeshBasicMaterial({ color: 0xff4a1e, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }));
+  foeLine.rotation.order = 'YXZ';
+  foeLine.rotation.set(-Math.PI / 2, 0, 0); foeLine.position.y = 0.03; foeLine.visible = false; foeLine.renderOrder = 2; scene.add(foeLine);
+
+  // ═════════════════════ v9: 짧은 효과음(Web Audio 합성) — 외부 음원 0 · 🔊 단추로 음소거(저장) ═════════════════════
+  var sfx = { ctx: null, muted: store.get('tp.sfxMuted') === '1', master: null, noise: null, unlockHooked: false };
+  function sfxInit() {
+    if (sfx.ctx) return sfx.ctx;
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      sfx.ctx = new AC();
+      sfx.master = sfx.ctx.createGain();
+      sfx.master.gain.value = 0.55; sfx.master.connect(sfx.ctx.destination);
+      var len = Math.floor(sfx.ctx.sampleRate * 0.5), buf = sfx.ctx.createBuffer(1, len, sfx.ctx.sampleRate), ch = buf.getChannelData(0);
+      for (var i = 0; i < len; i++) ch[i] = Math.random() * 2 - 1;
+      sfx.noise = buf;
+    } catch (e) { sfx.ctx = null; }
+    return sfx.ctx;
+  }
+  function sfxUnlock() {
+    var c = sfxInit();
+    if (c && c.state === 'suspended') { try { c.resume(); } catch (e) {} }
+  }
+  function sfxTone(type, f0, f1, dur, vol, delay) {
+    var c = sfx.ctx; if (!c) return;
+    try {
+      var t0 = c.currentTime + (delay || 0);
+      var o = c.createOscillator(), g = c.createGain();
+      o.type = type; o.frequency.setValueAtTime(f0, t0);
+      if (f1 && f1 !== f0) o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t0 + dur);
+      g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(vol, t0 + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      o.connect(g); g.connect(sfx.master); o.start(t0); o.stop(t0 + dur + 0.03);
+    } catch (e) {}
+  }
+  function sfxNoise(dur, vol, f0, f1, q, delay) {
+    var c = sfx.ctx; if (!c || !sfx.noise) return;
+    try {
+      var t0 = c.currentTime + (delay || 0);
+      var s = c.createBufferSource(); s.buffer = sfx.noise; s.loop = true;
+      var bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = q || 0.9;
+      bp.frequency.setValueAtTime(f0, t0); if (f1) bp.frequency.exponentialRampToValueAtTime(Math.max(40, f1), t0 + dur);
+      var g = c.createGain(); g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(vol, t0 + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      s.connect(bp); bp.connect(g); g.connect(sfx.master); s.start(t0); s.stop(t0 + dur + 0.03);
+    } catch (e) {}
+  }
+  function sfxPlay(name) {
+    if (sfx.muted || rtPaused) return;
+    var c = sfxInit(); if (!c) return;
+    if (c.state === 'suspended') { try { c.resume(); } catch (e) {} }
+    try {
+      if (name === 'swing') { sfxNoise(0.13, 0.16, 900, 2100, 1.2); }
+      else if (name === 'swing_heavy') { sfxNoise(0.26, 0.22, 420, 1300, 1.0); sfxTone('sine', 180, 70, 0.24, 0.14, 0.16); }
+      else if (name === 'hit') { sfxTone('triangle', 170, 70, 0.11, 0.26); sfxNoise(0.07, 0.22, 1600, 500, 0.8); }
+      else if (name === 'hit_heavy') { sfxTone('sine', 120, 42, 0.24, 0.42); sfxNoise(0.16, 0.3, 900, 220, 0.7); sfxTone('square', 520, 300, 0.07, 0.08); }
+      else if (name === 'hit_dash') { sfxTone('triangle', 220, 90, 0.1, 0.24); sfxNoise(0.09, 0.2, 1800, 600, 0.9); }
+      else if (name === 'kill') { sfxTone('sine', 150, 45, 0.32, 0.38); sfxNoise(0.22, 0.24, 700, 180, 0.6); }
+      else if (name === 'dash') { sfxNoise(0.2, 0.22, 500, 2400, 1.1); }
+      else if (name === 'roll') { sfxNoise(0.17, 0.13, 350, 950, 1.0); }
+      else if (name === 'roll_quick') { sfxNoise(0.13, 0.13, 700, 2300, 1.2); }
+      else if (name === 'roll_heavy') { sfxNoise(0.28, 0.22, 160, 420, 0.8); sfxTone('sine', 85, 48, 0.24, 0.2); }
+      else if (name === 'guard') { sfxTone('triangle', 760, 880, 0.16, 0.16); sfxTone('sine', 1320, 1180, 0.12, 0.08, 0.01); sfxNoise(0.06, 0.16, 2400, 1200, 1.4); }
+      else if (name === 'dodge') { sfxNoise(0.16, 0.12, 1400, 500, 1.3); }
+      else if (name === 'hurt') { sfxTone('sawtooth', 210, 85, 0.2, 0.2); sfxNoise(0.1, 0.18, 700, 300, 0.8); }
+      else if (name === 'warn') { sfxTone('square', 660, 660, 0.07, 0.06); sfxTone('square', 494, 494, 0.09, 0.06, 0.09); }
+      else if (name === 'ready') { sfxTone('sine', 1250, 1500, 0.06, 0.07); }
+      else if (name === 'flee') { sfxNoise(0.25, 0.16, 300, 1500, 0.9); }
+      else if (name === 'win') { sfxTone('triangle', 523, 523, 0.14, 0.14); sfxTone('triangle', 659, 659, 0.14, 0.14, 0.11); sfxTone('triangle', 784, 784, 0.26, 0.16, 0.22); }
+    } catch (e) {}
+  }
+  function updateSoundBtn() {
+    var b = document.getElementById('btn-sound'); if (!b) return;
+    b.textContent = sfx.muted ? '🔇' : '🔊';
+    b.setAttribute('aria-label', sfx.muted ? '소리 켜기' : '소리 끄기');
+    b.setAttribute('aria-pressed', sfx.muted ? 'true' : 'false');
+  }
+  (function hookSoundUnlock() {
+    var un = function () { sfxUnlock(); };
+    window.addEventListener('pointerdown', un, { passive: true });
+    window.addEventListener('keydown', un);
+  })();
+
   // ── v8: 슬림 전투 HUD 헬퍼 ──
   function rtToast(text, cls, ms) {
     var el = $('#rt-toast'); if (!el) return;
@@ -3290,13 +3780,13 @@
     if (dots) dots.hidden = tn.charges < 2;
   }
 
-  // ── v8: 적 표시·스폰 ──
+  // ── v8: 적 표시·스폰 (v9: 새 들짐승 모델의 재질·엄니·멧돼지 귀·갈기 겉봠이 대응) ──
   function resetFoeMats(kind) {
     var boar = kind === 'boar';
     var mm = rabbit.userData.mats;
     if (mm) {
-      mm.fur.color.setHex(boar ? 0x745c47 : 0xb3a48e);
-      mm.light.color.setHex(boar ? 0x91765a : 0xd6c8b2);
+      mm.fur.color.setHex(boar ? 0x6f5846 : 0x9c8670);
+      mm.light.color.setHex(boar ? 0x93795e : 0xc9b89e);
       mm.pink.color.setHex(boar ? 0x8f7e68 : 0xb88880);
       mm.fur.emissiveIntensity = 0; mm.light.emissiveIntensity = 0; mm.pink.emissiveIntensity = 0;
     }
@@ -3305,7 +3795,9 @@
       if (!o.userData) return;
       if (o.userData.ear) o.visible = !boar;
       if (o.userData.boarEar) o.visible = boar;
+      if (o.userData.boarTusk) o.visible = boar;
     });
+    if (rabbitRig.head && rabbitRig.head.scale) rabbitRig.head.scale.setScalar(boar ? 1.08 : 1);
   }
   function showFoe(on, kind) {
     rabbit.visible = on;
@@ -3313,8 +3805,14 @@
     if (on) resetFoeMats(kind);
   }
   function foePointFree(x, z) {
-    var bx = x - BOUND_C.x, bz = z - BOUND_C.z;
-    if (bx * bx + bz * bz > (BOUND_R - 0.5) * (BOUND_R - 0.5)) return false;
+    if (battle.active && battle.b) {
+      // v9: 전투 중에는 사냥터 필드 안에만 — 사람 반대편 가장자리도 들어올 수 있게 필드 경계로 판정
+      var adx = x - ARENA.x, adz = z - ARENA.z;
+      if (adx * adx + adz * adz > (ARENA.r - 0.35) * (ARENA.r - 0.35)) return false;
+    } else {
+      var bx = x - BOUND_C.x, bz = z - BOUND_C.z;
+      if (bx * bx + bz * bz > (BOUND_R - 0.5) * (BOUND_R - 0.5)) return false;
+    }
     for (var i = 0; i < colliders.length; i++) {
       var c = colliders[i];
       var dx = x - c.x, dz = z - c.z, rr = c.r + 0.55;
@@ -3327,14 +3825,11 @@
     var def = FOE_DEF[kind === 'boar' ? 'boar' : 'rabbit'];
     foe.kind = kind === 'boar' ? 'boar' : 'rabbit';
     foe.r = def.r;
-    var offs = [0, 0.5, -0.5, 0.95, -0.95, 1.45, -1.45, 2.1, -2.1];
-    var px = player.x, pz = player.z, placed = false;
-    for (var i = 0; i < offs.length; i++) {
-      var a = player.yaw + offs[i];
-      var tx = player.x + Math.sin(a) * 3.0, tz = player.z + Math.cos(a) * 3.0;
-      if (foePointFree(tx, tz)) { px = tx; pz = tz; placed = true; break; }
-    }
-    if (!placed) { px = player.x + Math.sin(player.yaw) * 2.4; pz = player.z + Math.cos(player.yaw) * 2.4; }
+    // v9: 사냥터(전투 필드) 안 — 사람이 선 쪽 반대편, 필드 안쪽 가장자리에 넉넉한 간격으로 선다(모닥불과는 멀리)
+    var pcx = ARENA.x - player.x, pcz = ARENA.z - player.z, pl = Math.sqrt(pcx * pcx + pcz * pcz);
+    var ax = pl > 0.25 ? pcx / pl : Math.sin(player.yaw), az = pl > 0.25 ? pcz / pl : Math.cos(player.yaw);
+    var px = ARENA.x + ax * (ARENA.r - 1.85), pz = ARENA.z + az * (ARENA.r - 1.85);
+    if (!foePointFree(px, pz)) { px = ARENA.x; pz = ARENA.z; }
     foe.x = px; foe.z = pz;
     foe.yaw = Math.atan2(player.x - px, player.z - pz);
     foe.state = 'spawn'; foe.t = 0; foe.dur = 0.42; foe.seq = 0; foe.atkKind = 'basic'; foe.cd = 0.7;
@@ -3342,8 +3837,14 @@
     foe.alertText = ''; foe.alertCls = '';
   }
   function foeWorldSet() {
-    var bx = foe.x - BOUND_C.x, bz = foe.z - BOUND_C.z, bd = Math.sqrt(bx * bx + bz * bz), lim = BOUND_R - 0.2;
-    if (bd > lim) { foe.x = BOUND_C.x + bx / bd * lim; foe.z = BOUND_C.z + bz / bd * lim; }
+    // v9: 전투 중에는 사냥터 필드 안으로만 — 필드 밖으로는 나가지 않는다
+    if (battle.active && battle.b) {
+      var ax = foe.x - ARENA.x, az = foe.z - ARENA.z, ad = Math.sqrt(ax * ax + az * az), limA = ARENA.r - 0.12;
+      if (ad > limA) { foe.x = ARENA.x + ax / ad * limA; foe.z = ARENA.z + az / ad * limA; }
+    } else {
+      var bx = foe.x - BOUND_C.x, bz = foe.z - BOUND_C.z, bd = Math.sqrt(bx * bx + bz * bz), lim = BOUND_R - 0.2;
+      if (bd > lim) { foe.x = BOUND_C.x + bx / bd * lim; foe.z = BOUND_C.z + bz / bd * lim; }
+    }
     for (var i = 0; i < colliders.length; i++) {
       var c = colliders[i];
       var dx = foe.x - c.x, dz = foe.z - c.z, minD = c.r + foe.r, d2 = dx * dx + dz * dz;
@@ -3411,6 +3912,7 @@
     rt.cdS1 = RT_MOVES.heavy.cd;
     rt.lock = RT_MOVES.heavy.windup;
     rt.action = { type: 'heavy', t: 0, dur: RT_MOVES.heavy.dur, hitAt: RT_MOVES.heavy.windup, hit: false };
+    sfxPlay('swing_heavy');
     renderHud(); updateRtPads();
     return true;
   }
@@ -3427,15 +3929,12 @@
     rt.lock = RT_MOVES.dash.dur;
     rt.action = { type: 'dash', t: 0, dur: RT_MOVES.dash.dur };
     burstFx(dustFx, player.x, 0.12, player.z, 6, 1.4, 0.4);
+    sfxPlay('dash');
     renderHud(); updateRtPads();
     return true;
   }
-  function tryRoll() {
-    if (!battle.active || rt.phase !== 'fight' || rt.rollT > 0 || rt.dashT > 0) return false;
-    if (rt.rollCharges < 1) return false;
-    if (rt.action && rt.action.type === 'heavy' && rt.action.t < RT_MOVES.heavy.windup) return false;
-    if (rt.action && rt.action.type === 'eat') return false;
-    var tn = evadeTune();
+  // v9: 구르기 방향 — 조이스틱/키 입력. 무입력이면 적 반대쪽에서 살작 측면으로 비켜서는 각도
+  function rollDirFromInput() {
     var ix = 0, iz = 0;
     if (input.joy.active) {
       var fx = -Math.sin(camYaw), fz = -Math.cos(camYaw), rx = Math.cos(camYaw), rz = -Math.sin(camYaw);
@@ -3446,15 +3945,74 @@
     var ky = (k['w'] || k['arrowup'] ? 1 : 0) - (k['s'] || k['arrowdown'] ? 1 : 0);
     if (kx || ky) { ix = -Math.sin(camYaw) * ky + Math.cos(camYaw) * kx; iz = -Math.cos(camYaw) * ky - Math.sin(camYaw) * kx; }
     var il = Math.sqrt(ix * ix + iz * iz);
-    if (il > 0.2) { rt.rollX = ix / il; rt.rollZ = iz / il; }
-    else { var ax = player.x - foe.x, az = player.z - foe.z, al = Math.sqrt(ax * ax + az * az) || 1; rt.rollX = ax / al; rt.rollZ = az / al; }
+    if (il > 0.2) return { x: ix / il, z: iz / il, input: true };
+    var ax = player.x - foe.x, az = player.z - foe.z, al = Math.sqrt(ax * ax + az * az) || 1;
+    var ux = ax / al, uz = az / al;
+    var rx2 = Math.cos(camYaw), rz2 = -Math.sin(camYaw);
+    var sideSign = ((ux * rx2 + uz * rz2) >= 0) ? 1 : -1;
+    var mx = ux * 0.86 + rx2 * sideSign * 0.5, mz = uz * 0.86 + rz2 * sideSign * 0.5;
+    var ml = Math.sqrt(mx * mx + mz * mz) || 1;
+    return { x: mx / ml, z: mz / ml, input: false };
+  }
+  function startRoll(dirX, dirZ) {
+    var tn = evadeTune(), tr = state.tribe || 'human';
     rt.rollCharges -= 1;
     if (rt.cdRoll <= 0) rt.cdRoll = tn.cd;
     rt.rollT = tn.dur; rt.rollDur = tn.dur; rt.rollSpd = tn.speed; rt.invuln = tn.invuln; rt.rollSpin = 0;
+    rt.rollX = dirX; rt.rollZ = dirZ;
     rt.action = { type: 'roll', t: 0, dur: tn.dur };
-    rt.lock = 0;
-    dustFx && burstFx(dustFx, player.x, 0.1, player.z, 5, 1.1, 0.4);
+    rt.lock = 0; rt.dashT = 0; rt.rollBuf = 0; rt.chainT = 0; rt.chainArmed = false;
+    rt.rollCount = (rt.rollCount || 0) + 1;
+    // 종족 특성 손맛 — 소인: 가볍게 혼항 + 잔상 / 거인: 충격파 먼지 + 짙은 섬광 / 평인: 가벼운 먼지 + 잔상
+    if (tr === 'giant') {
+      burstFx(dustFx, player.x, 0.1, player.z, 16, 2.4, 0.5);
+      rt.shock = 0.42; rt.shake = Math.max(rt.shake, 0.32);
+      sfxPlay('roll_heavy');
+    } else if (tr === 'dwarf') {
+      burstFx(dustFx, player.x, 0.1, player.z, 4, 0.9, 0.3);
+      sfxPlay('roll_quick');
+    } else {
+      burstFx(dustFx, player.x, 0.1, player.z, 6, 1.2, 0.38);
+      sfxPlay('roll');
+    }
+    spawnRollGhost(tr === 'dwarf' ? 0.30 : 0.24);
+    rt.rollGhostT = tr === 'dwarf' ? 0.045 : 0.07;
     updateRtPads();
+    return true;
+  }
+  function tryRoll() {
+    if (!battle.active || rt.phase !== 'fight') return false;
+    var tn = evadeTune();
+    var dir = rollDirFromInput();
+    var rolling = rt.rollT > 0 || (rt.action && rt.action.type === 'roll');
+    if (rolling) {
+      // 구르는 도중 다시 누르면 → 끝나자마자 이어 구를 선입력(평인 두 번 구르기 연계). 구르기가 끝날 때까지 버퍼가 남는다
+      if (rt.rollCharges >= 1) {
+        rt.rollBuf = Math.max(rt.rollBuf, Math.max(0.05, rt.rollT + 0.04));
+        rt.bufX = dir.x; rt.bufZ = dir.z;
+      }
+      return false;
+    }
+    if (rt.rollCharges < 1) {
+      // 아직 충전 중 — 선입력 버퍼에 남겨 두고, 차는 순간 바로 구른다
+      rt.rollBuf = ROLL_BUFFER; rt.bufX = dir.x; rt.bufZ = dir.z;
+      var rb = document.getElementById('rt-roll');
+      if (rb) { rb.classList.remove('deny'); void rb.offsetWidth; rb.classList.add('deny'); }
+      rtToast('🌀 숨을 고르는 중…', '', 700);
+      return false;
+    }
+    // v9: 공격·강타·돌진·먹기·잠금 도중에도 구르기가 즉시 캔슬한다(모션 캔슬)
+    var cancelled = !!(rt.action && rt.action.type !== 'roll') || rt.dashT > 0 || rt.lock > 0;
+    if (rt.action && rt.action.type !== 'roll') rt.action = null;
+    rt.dashT = 0; rt.lock = 0;
+    if (cancelled) { rtToast('🌀 휙 — 흐름을 끊고 구른다!', '', 750); }
+    var chained = (state.tribe === 'human') && rt.chainArmed && rt.chainT > 0;
+    if (chained) {
+      rt.chainT = 0; rt.chainArmed = false;
+      rtToast('🌀🌀 치고 빠지기!', 'good', 850);
+    }
+    startRoll(dir.x, dir.z);
+    if (chained) { spawnRollGhost(0.30); rt.rollGhostT = 0.035; }
     return true;
   }
   function setGuard(on) {
@@ -3486,13 +4044,17 @@
     var nx = foe.x - player.x, nz = foe.z - player.z, nd = Math.sqrt(nx * nx + nz * nz) || 1;
     foe.kbx += nx / nd * kb * 10; foe.kbz += nz / nd * kb * 10;
     var hy = foe.kind === 'boar' ? 0.78 : 0.56;
-    burstFx(hitFx, foe.x - nx / nd * 0.2, hy, foe.z - nz / nd * 0.2, opts.heavy ? 10 : 6, opts.heavy ? 2.4 : 1.6, 0.9);
+    burstFx(hitFx, foe.x - nx / nd * 0.2, hy, foe.z - nz / nd * 0.2, opts.heavy ? 14 : 8, opts.heavy ? 2.6 : 1.7, 0.9);
+    // v9: 짧은 히트스톱 + 효과음 — 맞은 순간 아주 잠깐 얼어붙어 타격이 박힌다
+    rt.hitstop = Math.max(rt.hitstop, b.enemy.hp <= 0 ? HITSTOP.kill : (opts.heavy ? HITSTOP.heavy : (opts.dash ? HITSTOP.dash : HITSTOP.basic)));
+    sfxPlay(b.enemy.hp <= 0 ? 'kill' : (opts.heavy ? 'hit_heavy' : (opts.dash ? 'hit_dash' : 'hit')));
     if (opts.heavy) {
-      burstFx(sparkFx, foe.x, hy, foe.z, 10, 2.2, 1.2);
-      rt.shake = Math.max(rt.shake, 0.6);
+      burstFx(sparkFx, foe.x, hy, foe.z, 12, 2.4, 1.2);
+      rt.shake = Math.max(rt.shake, 0.62);
       floatingText(new THREE.Vector3(foe.x, hy + 0.55, foe.z), '강타!');
     } else if (opts.dash) {
-      rt.shake = Math.max(rt.shake, 0.35);
+      burstFx(sparkFx, foe.x, hy, foe.z, 5, 1.6, 0.8);
+      rt.shake = Math.max(rt.shake, 0.36);
       floatingText(new THREE.Vector3(foe.x, hy + 0.5, foe.z), '돌진!');
     } else if (Math.random() < 0.5) {
       floatingText(new THREE.Vector3(foe.x, hy + 0.45, foe.z), '퍽!');
@@ -3503,6 +4065,7 @@
       if (wear.broke) {
         rtToast('🪓 돌도끼가 부러졌다! 이제 맨손으로 싸워야 한다', 'hit', 1600);
         if (charAxe) charAxe.visible = false;
+        syncCharWeapon();
       }
       renderHud();
     }
@@ -3532,6 +4095,7 @@
     charFx.hit = blocked ? 0.45 : 1;
     rt.hurt = blocked ? 0.25 : 0.5;
     rt.shake = Math.max(rt.shake, blocked ? 0.28 : 0.62);
+    if (!blocked) sfxPlay('hurt');
     if (!blocked) {
       var nx = player.x - foe.x, nz = player.z - foe.z, nd = Math.sqrt(nx * nx + nz * nz) || 1;
       player.vx += nx / nd * 3.4; player.vz += nz / nd * 3.4;
@@ -3555,6 +4119,7 @@
     // 1) 구르기 무적 프레임 — 소인 '빠르게 구르기'는 구르는 내내 회피
     if (rt.invuln > 0) {
       rtToast('🌀 휙 — 구르기로 피했다!', 'good', 1100);
+      sfxPlay('dodge');
       burstFx(dustFx, player.x, 0.12, player.z, 6, 1.2, 0.5);
       return;
     }
@@ -3563,7 +4128,8 @@
       var red = Math.max(1, Math.round(p.dmg * tn.hitMul));
       hurtPlayer(red, true);
       rtToast('🛡 단단하게 버텼다 — 피해가 크게 줄었다', 'good', 1200);
-      burstFx(hitFx, player.x, 0.7, player.z, 6, 1.3, 0.6);
+      sfxPlay('guard');
+      burstFx(hitFx, player.x, 0.7, player.z, 8, 1.5, 0.6);
       return;
     }
     // 3) 방어 — 방어 자세 중에는 자동으로 적을 바라보므로 정면 판정은 넉넉하게(뒤에서 맞을 때만 무효)
@@ -3571,10 +4137,12 @@
     if (guarding) {
       var justGuard = (rt.clock - rt.guardStart) < 0.32;   // 막 시작한 직후(0.32초)에 받아치면 확실한 경직
       var out = justGuard ? 0 : Math.max(1, Math.round(p.dmg * E.defendFactor));
+      sfxPlay('guard');
       if (out > 0) hurtPlayer(out, true);
       else { charFx.hit = 0.35; rt.shake = Math.max(rt.shake, 0.22); }
       addStamina(1);
-      burstFx(hitFx, player.x + tdx * 0.4, 0.75, player.z + tdz * 0.4, 7, 1.5, 0.7);
+      burstFx(hitFx, player.x + tdx * 0.4, 0.75, player.z + tdz * 0.4, 9, 1.7, 0.7);
+      if (p.telegraph || justGuard) { rt.hitstop = Math.max(rt.hitstop, justGuard ? 0.09 : 0.05); }
       if (p.telegraph || justGuard) {
         foeStagger(foeDef().stagger + (justGuard ? 0.2 : 0));
         rtToast(justGuard ? '⚡ 받아치기! ' + E.name + '가 휘청인다' : p.name + objParticle(p.name) + ' 막아냈다! ' + E.name + '가 휘청인다', 'good', 1500);
@@ -3588,6 +4156,7 @@
     if (p.telegraph && cl && cl.dodge && battle.b && !battle.b.dodged) {
       battle.b.dodged = true;
       rtToast('🧥 가죽 망토를 휘날리며 흘려 넘겼다!', 'good', 1400);
+      sfxPlay('dodge');
       burstFx(dustFx, player.x, 0.2, player.z, 6, 1.0, 0.4);
       return;
     }
@@ -3601,7 +4170,9 @@
     battle.b.phase = 'won'; battle.b.enemy.hp = 0;
     rt.phase = 'over'; rt.over = 'won'; rt.finDelay = 0.9; rt.overShown = false;
     rtSetAlert('');
-    burstFx(dustFx, foe.x, 0.5, foe.z, 12, 2.6, 1.0);
+    burstFx(dustFx, foe.x, 0.5, foe.z, 16, 2.8, 1.0);
+    burstFx(sparkFx, foe.x, 0.6, foe.z, 10, 2.0, 1.2);
+    sfxPlay('win');
     rtToast('🎉 ' + C.enemyData(foe.kind).name + '가 쓰러졌다!', 'good', 1400);
     renderRtBattle();
   }
@@ -3614,6 +4185,7 @@
       rt.phase = 'over'; rt.over = 'fled'; rt.finDelay = 0.55; rt.overShown = false;
       battle.b.phase = 'fled';
       setFoeState('flee', 0.5); rtSetAlert('');
+      sfxPlay('flee');
       rtToast('🏃 도망쳤다!', 'good', 1300);
       return true;
     }
@@ -3686,6 +4258,7 @@
         foe.struck = false; foe._lockDir = false;
         rtSetAlert('⚠️ ' + pp.name + '!', '');
         rtToast(pp.line, '', 1200);
+        sfxPlay('warn');
       }
     } else if (foe.state === 'windup') {
       // 앞 절반은 천천히 따라오고, 뒤 절반은 방향 고정 → 옆으로 피할 수 있다
@@ -3723,6 +4296,77 @@
     foeWorldSet();
   }
 
+  // v9: 전투 연출 메시 갱신(슬래시 아크·충격파/오라/연계/카운터 링·거인 실드·적 돌진선) — tick 과 검수용 syncFx 가 함께 쓴다
+  function updateFxVisuals(t) {
+    // v9: 전투 연출 메시 — 슬래시 아크 · 충격파/오라/연계/카운터 링 · 거인 실드 · 적 돌진선
+    if (rt.slashT > 0) {
+      var sp3 = 1 - rt.slashT / (rt.slashDur || 0.2);
+      var sKind = rt.slashKind;
+      var sOp = Math.sin(Math.min(1, sp3 * 1.12) * Math.PI) * (sKind === 'heavy' ? 0.98 : 0.85);
+      slashGroup.visible = true;
+      slashGroup.position.set(player.x, sKind === 'heavy' ? 0.62 : 0.98, player.z);
+      var sScale = sKind === 'heavy' ? 1.10 : (sKind === 'dash' ? 0.95 : 0.96);
+      slashGroup.scale.set(sScale, 1, sScale);
+      var sweep = (sKind === 'heavy') ? 0.7 : 1.05;
+      slashGroup.rotation.y = player.yaw + (sweep - sweep * 2 * sp3) * (sKind === 'heavy' ? 0.75 : 1);
+      slashWide.material.opacity = sOp * 0.62; slashEdge.material.opacity = Math.min(1, sOp * 1.15);
+      slashWide.material.color.setHex(sKind === 'heavy' ? 0xffb45a : (sKind === 'dash' ? 0x9fd8ff : 0xffcf70));
+      slashEdge.material.color.setHex(sKind === 'heavy' ? 0xfff2cc : 0xffffff);
+      var sStretch = 1 + 0.5 * sp3;
+      slashWide.scale.set(sStretch, sStretch, 1); slashEdge.scale.set(sStretch, sStretch, 1);
+    } else slashGroup.visible = false;
+    var trNow = state.tribe || 'human';
+    if (rt.shock > 0) {
+      var shp = 1 - rt.shock / 0.42;
+      shockRing.visible = true; shockRing.position.set(player.x, 0.035, player.z);
+      var shs = 0.7 + shp * 2.1; shockRing.scale.set(shs, shs, 1);
+      shockRing.material.opacity = (1 - shp) * 0.85;
+    } else shockRing.visible = false;
+    var auraOn = battle.active && rt.phase === 'fight' && trNow === 'dwarf' && rt.invuln > 0.02;
+    auraRing.visible = auraOn;
+    if (auraOn) {
+      auraRing.position.set(player.x, 0.05, player.z);
+      var auS = 0.95 + 0.08 * Math.sin(t * 12);
+      auraRing.scale.set(auS, auS, 1);
+      auraRing.rotation.z = t * 5;
+      auraRing.material.opacity = 0.35 + 0.35 * Math.min(1, rt.invuln * 2);
+    }
+    var chainOn = battle.active && rt.phase === 'fight' && rt.chainArmed && rt.chainT > 0;
+    chainRing.visible = chainOn;
+    if (chainOn) {
+      chainRing.position.set(player.x, 0.04, player.z);
+      var chS = 0.85 + 0.25 * (1 - rt.chainT / 0.55) + 0.06 * Math.sin(t * 16);
+      chainRing.scale.set(chS, chS, 1);
+      chainRing.material.opacity = 0.35 + 0.5 * Math.abs(Math.sin(t * 10));
+    }
+    var shieldOn = battle.active && rt.phase === 'fight' && trNow === 'giant' && rt.rollT > 0;
+    shieldMesh.visible = shieldOn;
+    if (shieldOn) {
+      shieldMesh.position.set(player.x, 0.92, player.z);
+      var shk = 1 + 0.04 * Math.sin(t * 22);
+      shieldMesh.scale.set(shk, shk, shk);
+      shieldMesh.material.opacity = 0.22 + 0.10 * Math.sin(t * 18);
+    }
+    var counterOn = battle.active && (foe.state === 'stagger' || foe.state === 'recover') && rabbit.visible;
+    counterRing.visible = counterOn;
+    if (counterOn) {
+      counterRing.position.set(foe.x, 0.034, foe.z);
+      var crs = (foe.kind === 'boar' ? 1.45 : 1.0) * (0.95 + 0.06 * Math.sin(t * 12));
+      counterRing.scale.set(crs, crs, 1);
+      counterRing.material.opacity = 0.55 + 0.3 * Math.abs(Math.sin(t * 8));
+    }
+    var lineOn = !!(battle.active && battle.b && foe.atkKind === 'charge' && foe._lockDir && (foe.state === 'windup' || foe.state === 'strike') && rabbit.visible);
+    foeLine.visible = lineOn;
+    if (lineOn) {
+      var ldef = foeDef();
+      var lmax = ldef.strikeCharge, prog2 = foe.state === 'strike' ? foe.strikeD : 0;
+      var remain = Math.max(0.4, lmax - prog2);
+      foeLine.position.set(foe.x + foe.dirX * (0.4 + remain * 0.5), 0.03, foe.z + foe.dirZ * (0.4 + remain * 0.5));
+      foeLine.rotation.y = Math.atan2(foe.dirX, foe.dirZ);
+      foeLine.scale.set(foe.kind === 'boar' ? 1.5 : 1.15, remain, 1);
+      foeLine.material.opacity = 0.32 + 0.22 * Math.abs(Math.sin(t * 10));
+    }
+  }
   // ── v8: 매 프레임 — 쿨타임·행동 프레임·AI ──
   function flashReady(which) {
     var map = { s1: 'rt-skill1', s2: 'rt-skill2', roll: 'rt-roll' };
@@ -3733,17 +4377,59 @@
   function updateRtBattle(dt, now) {
     if (!battle.active) return;
     rt.clock += dt;
+    // v9: 전투 카메라 — 사용자가 드래그하지 않은 동안은 사람 등 뒤 측면(3/4 구도)에서 적을 바라보게 천천히 정렬한다
+    if (rt.autoHold > 0) rt.autoHold = Math.max(0, rt.autoHold - dt);
+    if (rt.phase === 'fight' && rt.autoHold <= 0 && (rt.clock - rt.lastDrag) > 0.8) {
+      var adx = player.x - foe.x, adz = player.z - foe.z;
+      if (adx * adx + adz * adz > 0.25) {
+        // v9: 사람 등 뒤에서 살짝 측면(3/4 구도)으로 — 큰 사람 몸에 적이 가려지지 않게
+        var wantYaw = Math.atan2(adx, adz) + 0.42;
+        camYaw += wrapAngle(wantYaw - camYaw) * (1 - Math.exp(-dt * 2.6));
+      }
+    }
+    // v9: 화면 효과 타이머(히트스톱 중에도 연출은 돌아간다)
+    if (rt.slashT > 0) rt.slashT = Math.max(0, rt.slashT - dt);
+    if (rt.shock > 0) rt.shock = Math.max(0, rt.shock - dt);
+    if (rt.chainT > 0) { rt.chainT = Math.max(0, rt.chainT - dt); if (rt.chainT <= 0) rt.chainArmed = false; }
+    rt.shake = Math.max(0, rt.shake - dt * 2.6);
+    // v9: 히트스톱 — 명중 순간 아주 짧게 시간이 맴운다(몸과 AI는 멈추고 연출만 흐른다)
+    if (rt.hitstop > 0) {
+      rt.hitstop = Math.max(0, rt.hitstop - dt);
+      updateRtPads();
+      return;
+    }
+    // v9: 구르기 잔상 — 구르는 동안 작은 간격으로 껍데기를 뿌린다
+    if (rt.rollT > 0) {
+      rt.rollGhostT -= dt;
+      if (rt.rollGhostT <= 0) {
+        var gt = state.tribe || 'human';
+        rt.rollGhostT = gt === 'dwarf' ? 0.045 : 0.07;
+        spawnRollGhost(gt === 'dwarf' ? 0.28 : 0.22);
+      }
+    }
+    // v9: 구르기 선입력 버퍼 — 버퍼가 남아 있고 구르기가 풀리면 그 즉시 발동
+    if (rt.rollBuf > 0) {
+      rt.rollBuf = Math.max(0, rt.rollBuf - dt);
+      if (rt.rollBuf > 0 && rt.phase === 'fight' && rt.rollT <= 0 && !(rt.action && rt.action.type === 'roll') && rt.rollCharges >= 1 && (rt.clock - rt.lastDrag) >= -1) {
+        var chainedB = state.tribe === 'human' && rt.chainArmed && rt.chainT > 0;
+        rt.rollBuf = 0;
+        if (rt.action) rt.action = null;
+        rt.dashT = 0; rt.lock = 0;
+        if (chainedB) { rtToast('🌀🌀 치고 빠지기!', 'good', 850); }
+        startRoll(rt.bufX || Math.sin(player.yaw), rt.bufZ || Math.cos(player.yaw));
+        if (chainedB) { spawnRollGhost(0.30); rt.rollGhostT = 0.035; }
+      }
+    }
     rt.atkCd = Math.max(0, rt.atkCd - dt);
     rt.lock = Math.max(0, rt.lock - dt);
     rt.invuln = Math.max(0, rt.invuln - dt);
     rt.cdFlee = Math.max(0, rt.cdFlee - dt);
-    rt.shake = Math.max(0, rt.shake - dt * 2.6);
     rt.hurt = Math.max(0, rt.hurt - dt * 2.2);
     var wasS1 = rt.cdS1, wasS2 = rt.cdS2;
     rt.cdS1 = Math.max(0, rt.cdS1 - dt);
     rt.cdS2 = Math.max(0, rt.cdS2 - dt);
-    if (wasS1 > 0 && rt.cdS1 <= 0) flashReady('s1');
-    if (wasS2 > 0 && rt.cdS2 <= 0) flashReady('s2');
+    if (wasS1 > 0 && rt.cdS1 <= 0) { flashReady('s1'); sfxPlay('ready'); }
+    if (wasS2 > 0 && rt.cdS2 <= 0) { flashReady('s2'); sfxPlay('ready'); }
     // 구르기 충전(두 번 구르기는 두 칸)
     var tn = evadeTune();
     if (rt.rollCharges < tn.charges || rt.cdRoll > 0) {
@@ -3752,7 +4438,7 @@
       if (wasCd > 0 && rt.cdRoll <= 0) {
         if (rt.rollCharges < tn.charges) rt.rollCharges += 1;
         if (rt.rollCharges < tn.charges) rt.cdRoll = tn.cd;
-        else { rt.cdRoll = 0; flashReady('roll'); }
+        else { rt.cdRoll = 0; flashReady('roll'); sfxPlay('ready'); }
       } else if (wasCd <= 0 && rt.rollCharges < tn.charges) {
         rt.cdRoll = tn.cd;
       }
@@ -3773,15 +4459,21 @@
     // 플레이어 행동 프레임
     if (rt.action) {
       var a = rt.action; a.t += dt;
-      if (a.type === 'attack' && !a.hit && a.t >= a.hitAt) { a.hit = true; doBasicHit(); }
-      if (a.type === 'heavy' && !a.hit && a.t >= a.hitAt) { a.hit = true; doHeavyHit(); }
-      if (a.t >= a.dur && rt.dashT <= 0 && rt.rollT <= 0 && rt.action === a) rt.action = null;
+      if (a.type === 'attack' && !a.hit && a.t >= a.hitAt) { a.hit = true; spawnSlash('basic'); sfxPlay('swing'); doBasicHit(); }
+      if (a.type === 'heavy' && !a.hit && a.t >= a.hitAt) { a.hit = true; spawnSlash('heavy'); doHeavyHit(); }
+      if (a.type === 'roll' && a.t >= a.dur && rt.action === a) {
+        rt.action = null;
+        // v9: 평인 두 번 구르기 — 1회차 직후 아직 한 칸 남아 있으면 짧은 연계 타이밍을 연다
+        if ((state.tribe || 'human') === 'human' && rt.rollCharges >= 1) { rt.chainT = 0.55; rt.chainArmed = true; }
+      }
+      if (rt.action === a && a.t >= a.dur && rt.dashT <= 0 && rt.rollT <= 0) rt.action = null;
     }
     // 돌진 중 적과 부딪히면 타격
     if (rt.dashT > 0 && !rt.dashHit && rt.phase === 'fight') {
       var dx = foe.x - player.x, dz = foe.z - player.z;
       if (Math.sqrt(dx * dx + dz * dz) <= RT_MOVES.dash.hitR) {
         rt.dashHit = true;
+        spawnSlash('dash');
         hitFoe(playerAtk() + RT_MOVES.dash.add, RT_MOVES.dash.kb, { dash: true, axe: true, stagger: (foe.state === 'windup' || foe.state === 'chase') ? 0.6 : 0, unerring: true });
         rt.dashT = Math.min(rt.dashT, 0.06);
       }
@@ -3790,6 +4482,14 @@
     var targetGlow = (foe.state === 'windup') ? 0.55 + 0.45 * Math.sin(now * 0.02) : 0;
     foe.glow += (targetGlow - foe.glow) * (1 - Math.exp(-dt * 12));
     updateRtPads();
+  }
+  // v9: 슬래시 아크 발동(무기 궤적)
+  function spawnSlash(kind) {
+    rt.slashKind = kind || 'basic';
+    rt.slashDur = kind === 'heavy' ? 0.30 : (kind === 'dash' ? 0.20 : 0.18);
+    rt.slashT = rt.slashDur;
+    rt.slashCount = (rt.slashCount || 0) + 1;
+    slashGroup.visible = true;
   }
 
   function updateRtStateChip() {
@@ -3843,6 +4543,12 @@
     var g = document.getElementById('rt-defend');
     if (g) { g.classList.toggle('on', rt.guard); g.setAttribute('aria-pressed', rt.guard ? 'true' : 'false'); }
     var gl = document.getElementById('rt-defend-lbl'); if (gl) gl.textContent = rt.guard ? '방어 중' : '방어';
+    // v9: 평인 연계 창(1회차 뒤 한 번 더) · 버프 선입력 표시
+    var rbtn = document.getElementById('rt-roll');
+    if (rbtn) {
+      rbtn.classList.toggle('chain', !!(rt.chainArmed && rt.chainT > 0));
+      rbtn.classList.toggle('buffered', rt.rollBuf > 0);
+    }
   }
 
   function startHunt(enemy) {
@@ -3852,6 +4558,8 @@
     // v3: 「토끼 학살자」 호칭으로 깊은 숲길이 열리면 사냥터를 고른다
     if (!enemy && C.boarUnlocked(state)) { closeAllModals(); openHuntModal(); return; }
     closeAllModals();
+    huntReturn = { x: player.x, z: player.z, yaw: player.yaw, camYaw: camYaw };   // v9: 전투가 끝나면 이 자리(모닥불 거점)로 돌아온다
+    enterHuntField();
     battle.active = true; battle.busy = false; battle.fin = null;
     battle.b = C.createBattle(state, { enemy: enemy === 'boar' ? 'boar' : 'rabbit' });
     battleStartAt = performance.now();
@@ -3862,6 +4570,11 @@
     rt.atkCd = 0; rt.cdS1 = 0; rt.cdS2 = 0; rt.cdRoll = 0; rt.cdFlee = 0;
     rt.dashT = 0; rt.dashHit = false; rt.rollT = 0; rt.rollDur = tn.dur; rt.rollSpd = tn.speed; rt.rollCharges = tn.charges;
     rt.shake = 0; rt.hurt = 0; rt.clock = 0; rt.camAlign = 0.95;   // 전투 시작 순간에만 카메라가 적 쪽으로 부드럽게 돌아간다(사용자가 드래그하면 멈춤)
+    // v9: 히트스톱·버퍼·연계·슬래시·자동 카메라 초기화
+    rt.hitstop = 0; rt.rollBuf = 0; rt.chainT = 0; rt.chainArmed = false; rt.rollGhostT = 0;
+    rt.slashT = 0; rt.shock = 0; rt.autoHold = 0; rt.lastDrag = -99;
+    rt.slashKind = 'basic'; rt.slashDur = 0.2; rt.slashCount = 0; rt.rollCount = 0;
+    slashGroup.visible = false; foeLine.visible = false;
     spawnFoe(battle.b.kind);
     showFoe(true, battle.b.kind);
     applyEvadeUI();
@@ -3874,7 +4587,7 @@
     nodes.forEach(function (n) { n.enabled = false; });
     var E = C.enemyData(battle.b.kind);
     renderRtBattle();
-    rtToast('⚔️ ' + E.name + '와 맞닥뜨렸다!', '', 1400);
+    rtToast('⚔️ 사냥터 초원 — ' + E.name + '와 맞닥뜨렸다!', '', 1400);
     renderHud();
     resize();
   }
@@ -3913,6 +4626,9 @@
     battle.active = false; battle.busy = false; battle.b = null; battle.fin = null;
     rt.phase = 'none'; rt.over = null; rt.action = null; rt.lock = 0; rt.dashT = 0; rt.rollT = 0; rt.guard = false; rt.invuln = 0; rt.overShown = false;
     rt.cdS1 = rt.cdS2 = rt.cdRoll = rt.cdFlee = 0; rt.shake = 0; rt.hurt = 0;
+    rt.hitstop = 0; rt.rollBuf = 0; rt.chainT = 0; rt.chainArmed = false; rt.slashT = 0; rt.shock = 0;
+    slashGroup.visible = false; foeLine.visible = false; shieldMesh.visible = false;
+    shockRing.visible = false; auraRing.visible = false; chainRing.visible = false; counterRing.visible = false;
     var rb = document.getElementById('rt-battle'); if (rb) rb.hidden = true;
     var rr = document.getElementById('rt-result'); if (rr) rr.hidden = true;
     var ra = document.getElementById('rt-actions'); if (ra) ra.hidden = false;
@@ -3923,6 +4639,7 @@
     nodes.forEach(function (n) { n.enabled = true; });
     renderHud();
     resize();
+    returnFromHunt(true);   // v9: 모닥불 거점으로 돌아온다
   }
 
   // ───────────────────────── 불이 꺼졌을 때 ─────────────────────────
@@ -4037,9 +4754,42 @@
         collideCircle(foe.x, foe.z, foe.r * 0.86);
       }
     }
-    var bx = player.x - BOUND_C.x, bz = player.z - BOUND_C.z;
-    var bd = Math.sqrt(bx * bx + bz * bz);
-    if (bd > BOUND_R) { player.x = BOUND_C.x + bx / bd * BOUND_R; player.z = BOUND_C.z + bz / bd * BOUND_R; }
+    // v9: 전투 중에는 사냥터 필드 안에서만 싸운다(넉넉한 원형 교전 공간) — 평소에는 거점 세계 경계
+    if (battle.active && battle.b) {
+      var ax = player.x - ARENA.x, az = player.z - ARENA.z, ad = Math.sqrt(ax * ax + az * az), alim = ARENA.r + 0.12;
+      if (ad > alim) { player.x = ARENA.x + ax / ad * alim; player.z = ARENA.z + az / ad * alim; }
+    } else {
+      var bx = player.x - BOUND_C.x, bz = player.z - BOUND_C.z;
+      var bd = Math.sqrt(bx * bx + bz * bz);
+      if (bd > BOUND_R) { player.x = BOUND_C.x + bx / bd * BOUND_R; player.z = BOUND_C.z + bz / bd * BOUND_R; }
+    }
+  }
+
+  // v9: 사냥터로 나가기 / 끝나면 거점으로 돌아오기 — 모닥불과 전투 필드를 공간으로 나눈다
+  var huntReturn = null;
+  function enterHuntField() {
+    var cx = ARENA.x - FIRE_POS.x, cz = ARENA.z - FIRE_POS.z, l = Math.sqrt(cx * cx + cz * cz) || 1;
+    cx /= l; cz /= l;
+    var d0 = ARENA.r - 1.9;   // 사람은 필드 안쪽 가장자리, 적은 반대편 → 시작 간격 약 3.7m
+    player.x = ARENA.x - cx * d0; player.z = ARENA.z - cz * d0;
+    player.yaw = Math.atan2(cx, cz);
+    player.vx = 0; player.vz = 0; player.speed = 0; player.moveAmt = 0; player.runAmt = 0;
+    camYaw = Math.atan2(-cx, -cz); camPitch = FOLLOW_PITCH;
+    charGroup.position.x = player.x; charGroup.position.z = player.z; charGroup.rotation.y = player.yaw;
+    if (charDecal) { charDecal.position.x = player.x; charDecal.position.z = player.z; }
+    updateFollowGoal(); camGoal = followGoal; camCur.pos.copy(followGoal.pos); camCur.look.copy(followGoal.look); camera.position.copy(camCur.pos); camera.lookAt(camCur.look);
+  }
+  function returnFromHunt(snap) {
+    if (!huntReturn) return;
+    player.x = huntReturn.x; player.z = huntReturn.z; player.yaw = huntReturn.yaw;
+    player.vx = 0; player.vz = 0; player.speed = 0; player.moveAmt = 0; player.runAmt = 0;
+    camYaw = huntReturn.camYaw; camPitch = FOLLOW_PITCH;
+    charGroup.position.x = player.x; charGroup.position.z = player.z; charGroup.rotation.y = player.yaw;
+    if (charDecal) { charDecal.position.x = player.x; charDecal.position.z = player.z; }
+    huntReturn = null;
+    if (snap && camMode === 'follow') {
+      updateFollowGoal(); camGoal = followGoal; camCur.pos.copy(followGoal.pos); camCur.look.copy(followGoal.look); camera.position.copy(camCur.pos); camera.lookAt(camCur.look);
+    }
   }
 
   // 거점 도착 좌표(CHAR_POS / OUTPOST_CHAR_POS, x = -1.95)로 옮기고 카메라를 새 거점의 3인칭 시점으로 맞춘다
@@ -4060,6 +4810,7 @@
       camCur.pos.copy(followGoal.pos); camCur.look.copy(followGoal.look);
       camera.position.copy(camCur.pos); camera.lookAt(camCur.look);
     }
+    huntReturn = null;
   }
 
   function updateFollowGoal() {
@@ -4067,44 +4818,72 @@
     var mul = Math.max(1, Math.min(1.4, 0.66 / aspect));      // 세로 화면(폰)에선 조금 더 뒤에서
     var d = FOLLOW_DIST * mul * zoomCur;                     // v8: 지도 줌 배율
     var pitchEff = Math.max(CAM_PITCH_MIN, Math.min(CAM_PITCH_MAX, camPitch + (zoomCur - 1) * 0.055));
-    var cp = Math.cos(pitchEff), sp = Math.sin(pitchEff);
     var fx = -Math.sin(camYaw), fz = -Math.cos(camYaw);
     var lx = player.x + fx * 0.55, ly = FOLLOW_LOOK_H, lz = player.z + fz * 0.55;
-    // v8: 실시간 전투가 열리면 시점을 사람과 적의 중간쯤으로 부드럽게 옮긴다(조작은 빼앗지 않는다)
+    // v9: 실시간 전투 카메라 — 사람과 적 사이를 시선으로 잡고, 둘 사이 거리에 따라 거리·높이를 자동 조절해
+    //     둘 다 화면 중앙권에 잡히게 한다(시선은 사람 쪽에 조금 더 두어 내 캐릭터가 크게 보이게)
     if (battle.active && (rt.phase === 'fight' || rt.phase === 'over')) {
-      var bw = 0.40;
+      var sep = Math.sqrt((foe.x - player.x) * (foe.x - player.x) + (foe.z - player.z) * (foe.z - player.z));
+      var bw = Math.max(0.26, Math.min(0.46, 0.28 + sep * 0.05));
       lx = lx * (1 - bw) + foe.x * bw; lz = lz * (1 - bw) + foe.z * bw;
-      ly = FOLLOW_LOOK_H - 0.08;
-      // v8: 어깨 너머 시점 — 큰 몸집(거인)이 적을 가리지 않도록 시점을 오른쪽으로 살짝 민다(오른쪽 = (−fz, fx))
-      lx += -fz * 0.5; lz += fx * 0.5;
+      ly = 1.04 + Math.min(0.36, sep * 0.06);
+      // 어깨 너머 시점 — 큰 몸집(거인)이 적을 가리지 않도록 시선을 오른쪽으로 살짝 민다(오른쪽 = (−fz, fx))
+      lx += -fz * 0.22; lz += fx * 0.22;
+      var extra = Math.min(4.6, Math.max(0, sep - 1.3) * 0.68);   // 멀수록 더 뒤로
+      d = (FOLLOW_DIST * 0.88 + extra) * mul * Math.min(zoomCur, 1.7);
+      pitchEff = Math.max(CAM_PITCH_MIN, Math.min(CAM_PITCH_MAX, camPitch + 0.04 + Math.min(0.08, sep * 0.02)));
     }
+    var cp = Math.cos(pitchEff), sp = Math.sin(pitchEff);
     var dx = Math.sin(camYaw) * cp, dy = sp, dz = Math.cos(camYaw) * cp;
     // 나무·바위에 카메라가 파묻히면 사람 쪽으로 당긴다 — 멀리 조감할 때는 높이 떠서 생략
     var k = 1;
     if (ly + dy * d <= 4.2) {
-      for (var it = 0; it < 4; it++) {
-        var cx = lx + dx * d * k, cz = lz + dz * d * k, blocked = false;
-        for (var i = 0; i < colliders.length; i++) {
-          var c = colliders[i];
-          if (!c.tall) continue;
-          var qx = cx - c.x, qz = cz - c.z, rr = c.r + 0.4;
-          if (qx * qx + qz * qz < rr * rr) { blocked = true; break; }
+      // v9: 카메라 자리가 나무·바위에 막히면 — 먼저 좌우로 살짝 돌려 비켜 보고(둘 다 화면에 남게), 그래도 막히면 당기면서 높인다
+      var offs = [0, 0.30, -0.30, 0.58, -0.58, 0.88, -0.88];
+      var foundClear = false;
+      for (var oi = 0; oi < offs.length && !foundClear; oi++) {
+        var ccy = camYaw + offs[oi];
+        var ddx = Math.sin(ccy) * cp, ddz = Math.cos(ccy) * cp;
+        var okc = true;
+        for (var ci = 0; ci < colliders.length; ci++) {
+          var c0 = colliders[ci];
+          if (!c0.tall) continue;
+          var qx0 = lx + ddx * d - c0.x, qz0 = lz + ddz * d - c0.z, rr0 = c0.r + 0.4;
+          if (qx0 * qx0 + qz0 * qz0 < rr0 * rr0) { okc = false; break; }
         }
-        if (!blocked) break;
-        k *= 0.76;
+        if (okc) { dx = ddx; dz = ddz; foundClear = true; }
+      }
+      if (!foundClear) {
+        for (var it = 0; it < 4; it++) {
+          var cx = lx + dx * d * k, cz = lz + dz * d * k, blocked = false;
+          for (var i = 0; i < colliders.length; i++) {
+            var c = colliders[i];
+            if (!c.tall) continue;
+            var qx = cx - c.x, qz = cz - c.z, rr = c.r + 0.4;
+            if (qx * qx + qz * qz < rr * rr) { blocked = true; break; }
+          }
+          if (!blocked) break;
+          k *= 0.78;
+        }
       }
     }
-    if (k < 0.34) k = 0.34;
+    if (k < 0.52) k = 0.52;
     var px = lx + dx * d * k, py = ly + dy * d * k, pz = lz + dz * d * k;
+    // v9: 장애물에 막혀 카메라가 당겨지면 동시에 높이 올려 나무·바위 너머로 내려다보게
+    if (k < 1) py += (1 - k) * 2.3;
     if (py < 0.62) py = 0.62;
     var camR = CAM_BOUND_R + (zoomCur - 1) * 8.0;    // v8: 조감할 때는 카메라도 더 멀리 나간다
-    var bx = px - BOUND_C.x, bz = pz - BOUND_C.z, bd = Math.sqrt(bx * bx + bz * bz);
-    if (bd > camR) { px = BOUND_C.x + bx / bd * camR; pz = BOUND_C.z + bz / bd * camR; }
+    var bc = BOUND_C;
+    if (battle.active && battle.b) { bc = { x: ARENA.x, z: ARENA.z }; camR = ARENA.r + 4.8 + (zoomCur - 1) * 5.0; }
+    var bx = px - bc.x, bz = pz - bc.z, bd = Math.sqrt(bx * bx + bz * bz);
+    if (bd > camR) { px = bc.x + bx / bd * camR; pz = bc.z + bz / bd * camR; }
     followGoal.pos.set(px, py, pz);
     followGoal.look.set(lx, ly, lz);
   }
 
   function updatePlayer(dt) {
+    // v9: 히트스톱 — 명중 순간 아주 짧은 동안 플레이어·적·AI 가 함께 멈춘다
+    if (battle.active && rt.hitstop > 0) return;
     // v8: 돌진·구르기 — 잠깐 입력 대신 정해진 방향으로 빠르게 움직인다
     if (battle.active && rt.dashT > 0) {
       rt.dashT = Math.max(0, rt.dashT - dt);
@@ -4420,6 +5199,8 @@
       var sens = ev.pointerType === 'mouse' ? 0.0062 : 0.0076;
       camYaw -= dx * sens;
       camPitch = Math.max(CAM_PITCH_MIN, Math.min(CAM_PITCH_MAX, camPitch + dy * sens * 0.8));
+      rt.lastDrag = rt.clock;   // v9: 사용자가 직접 돌린 직후에는 전투 카메라 자동 정렬을 잠시 멈춘다
+      rt.autoHold = 0;
     }
   });
   canvas.addEventListener('pointerup', function (ev) {
@@ -4447,6 +5228,18 @@
 
   $('#btn-help').addEventListener('click', function () { if (!battle.active) openModal('#modal-help'); });
   $('#btn-reset').addEventListener('click', function () { if (!battle.active) openModal('#modal-reset'); });
+  (function () {
+    var sb = document.getElementById('btn-sound');
+    if (!sb) return;
+    updateSoundBtn();
+    sb.addEventListener('click', function () {
+      sfx.muted = !sfx.muted;
+      store.set('tp.sfxMuted', sfx.muted ? '1' : '0');
+      updateSoundBtn();
+      if (!sfx.muted) { sfxUnlock(); sfxPlay('ready'); }
+      toast(sfx.muted ? '🔇 소리를 꿻다' : '🔊 소리를 켰다', 1200);
+    });
+  })();
   // v3: 종족 바꾸기 (상단 단추 · 종족 고르기 오버레이 · 종족 시트)
   $('#btn-tribe').addEventListener('click', function () {
     if (battle.active) return;
@@ -4543,10 +5336,12 @@
     store.remove('tp.mission.woodGiven'); woodGiven = false;
     lastSaved = {};
     state = C.newState();
+    applyTribeBody();
     gatherState = null; $('#gather').hidden = true;
     nodes.forEach(function (n) { n.present = true; n.respawnAt = 0; n.vis = 0; });
     fireVis = 0; fireBurst = 0; burnAmt = 0;
     if (charAxe) charAxe.visible = false;
+    syncCharWeapon();
     camMode = 'follow';                 // v7: 초기화 뒤 사람을 본 거점 도착 자리로
     placePlayerAtCamp('home', true);
     showCraftTab('weapon');
@@ -4698,6 +5493,7 @@
       updatePlayer(dt);
       updateRtBattle(dt, now);   // v8: 실시간 전투 — 적 AI · 스킬 쿨타임 · 피격
       updateBurstPool(dustFx, dt); updateBurstPool(hitFx, dt); updateBurstPool(sparkFx, dt);
+      updateGhosts(dt);          // v9: 구르기 잔상 흐리기
     }
     curNear = computeNear();
     updateControlsUI();
@@ -4742,6 +5538,17 @@
     var env = state.opened ? (0.56 + 0.44 * Math.min(1, k * 1.7)) : 0.80;
     applyLook(dt, env);
 
+    // v9: 불빛 평화 구역 경계 링 — 불이 타오를 때만 따뜻한 원으로 보이고, 약해질수록 원이 줄어든다
+    var srNow = safeRadius();
+    safeRing.visible = state.opened && k > 0.02 && srNow > 0.3;
+    if (safeRing.visible) {
+      safeRing.position.set(FIRE_POS.x, 0.028, FIRE_POS.z);
+      safeRing.scale.set(srNow, srNow, 1);
+      safeRing.material.opacity = 0.14 + 0.28 * k;
+    }
+    // v9: 불이 약해지거나 꺼지면 들쉐부터 사냥터를 빠져나와 슬쓸 다가온다 (기본 전장 부대 연출)
+    if (!rtPaused) updateCritters(dt, t);
+
     // 불티 · 연기 (v5: 모닥불 위로 피어오르는 연기 추가)
     updateParticleSet(fireSparks, tmpV.set(FIRE_POS.x, 0.35, FIRE_POS.z), 1.7, t, dt, k, 0.55);
     updateParticleSet(fireSmoke, tmpV.set(FIRE_POS.x, 0.95, FIRE_POS.z), 3.4, t, dt, k * 0.9, 0.75);
@@ -4783,16 +5590,20 @@
     }
     if (state.crawling) {
       // v1: 탈진(기어가기) — 엎드린 낮은 자세
-      charGroup.position.y = 0.16 + Math.sin(t * 3.6) * 0.025;
-      charGroup.rotation.z = -1.22 + Math.sin(t * 3.6) * 0.05;
+      charGroup.position.set(player.x, 0.18 + Math.sin(t * 3.6) * 0.025, player.z);
+      charGroup.rotation.y = player.yaw;
       charGroup.rotation.x = 0;
-      charGroup.scale.y = 1.12;
-      charGroup.scale.x = charGroup.scale.z = 1.12;
-      charRig.legL.rotation.x = 0; charRig.legR.rotation.x = 0; charRig.armL.rotation.x = 0; charRig.armR.rotation.x = 0;
+      charGroup.rotation.z = -1.22 + Math.sin(t * 3.6) * 0.05;
+      charGroup.scale.set(1.12, 1.12, 1.12);
+      resetRigPose();
+      charRig.armL.rotation.x = -0.95; charRig.armR.rotation.x = 0.55;
+      charRig.legL.rotation.x = 0.15; charRig.legR.rotation.x = -0.15;
+      charRig.kneeL.rotation.x = 0.25; charRig.kneeR.rotation.x = 0.25;
     } else {
       // v2: 다칠수록(지침→숨 참→위태로움) 자세가 굽고 내려앉는다
       // v5: 호흡 + 채집 동작(도끼질·움켜쥐기·쪼그리기) + 채집 대상을 바라보기
       // v7: 걷기(팔다리 흔들기·가벼운 바운스) / 달리기(큰 스윙·상체 숙임) / 웅크리기(낮고 느린 자세)
+      // v9: 새 관절 리그(무릎·팔꿈치·몸통·머리)로 보폭·상체 비틀기·구르기·베기 궤적을 살린다
       var gn = gatherState ? gatherState.node : null;
       var gt = gn ? gn.type : '';
       var chopping = !!gn && (gt === 'tree' || gt === 'rock' || gt === 'farrock');
@@ -4802,53 +5613,95 @@
       var rk = gn ? 0 : player.runAmt;           // 달리기 0..1
       var ckC = gn ? 0 : player.crouchAmt;       // 웅크림 0..1
       var swing = Math.sin(walkPhase);
-      var legA = swing * (0.42 + 0.42 * rk) * mv;
-      var armA = swing * (0.34 + 0.40 * rk) * mv;
-      var bounce = Math.abs(Math.cos(walkPhase)) * (0.022 + 0.04 * rk) * mv;
-      charGroup.position.y = breath * 0.012 - moodNow.hunch * 0.05 - (crouching ? 0.1 : 0) + bounce;
+      var legA = swing * (0.46 + 0.44 * rk) * mv;
+      var armA = swing * (0.40 + 0.46 * rk) * mv;
+      var bounce = Math.abs(Math.cos(walkPhase)) * (0.026 + 0.045 * rk) * mv;
+      charGroup.position.set(player.x, breath * 0.012 - moodNow.hunch * 0.05 - (crouching ? 0.1 : 0) + bounce, player.z);
       charGroup.rotation.x = moodNow.hunch * 0.26 + (chopping ? 0.16 + Math.sin(now * 0.013) * 0.07 : 0) + (crouching ? 0.2 : 0)
         + ckC * 0.30 + rk * 0.17 * mv;
+      charGroup.rotation.z = 0;
       charGroup.scale.y = 1.12 * (1 - moodNow.hunch * 0.05) * (1 + 0.014 * breath) * (crouching ? 0.93 : 1) * (1 - 0.20 * ckC);
       charGroup.scale.x = charGroup.scale.z = 1.12 * (1 + 0.01 * breath) * (1 + 0.03 * ckC);
-      // 팔다리(관절 피벗) — 걷기·달리기 스윙, 웅크리면 낮게 접고, 채집하면 그 동작에 맞춘다
+      resetRigPose();
+      // 팔다리(관절 피벗) — 걷기·달리기 스윙, 웅크리면 무릎을 굽히고 낮게 접는다
       var legLx = legA, legRx = -legA, armLx = -armA, armRx = armA;
-      if (chopping) { armLx = 0; armRx = 0; }
-      if (crouching) { legLx = -0.28; legRx = 0.28; armLx = -0.55; armRx = -0.45; }
+      var kneeLx = Math.max(0, -swing) * (0.55 + 0.55 * rk) * mv + 0.06 * mv;
+      var kneeRx = Math.max(0, swing) * (0.55 + 0.55 * rk) * mv + 0.06 * mv;
+      var elbL = -0.18 - 0.28 * mv - 0.35 * rk * mv;
+      var elbR = -0.22 - 0.30 * mv - 0.30 * rk * mv;
+      if (chopping) { armLx = -0.25; armRx = 0; kneeLx = 0.15; kneeRx = 0.15; }
+      if (crouching) { legLx = -0.62; legRx = -0.62; kneeLx = 1.05; kneeRx = 1.05; armLx = -0.55; armRx = -0.45; }
       if (ckC > 0.001) {
-        legLx = legLx * (1 - 0.45 * ckC) - 0.40 * ckC; legRx = legRx * (1 - 0.45 * ckC) - 0.40 * ckC;
-        armLx = armLx * (1 - 0.30 * ckC) - 0.16 * ckC; armRx = armRx * (1 - 0.30 * ckC) - 0.16 * ckC;
+        legLx = legLx * (1 - 0.5 * ckC) - 0.62 * ckC; legRx = legRx * (1 - 0.5 * ckC) - 0.62 * ckC;
+        kneeLx = kneeLx * (1 - 0.5 * ckC) + 0.95 * ckC; kneeRx = kneeRx * (1 - 0.5 * ckC) + 0.95 * ckC;
+        armLx = armLx * (1 - 0.3 * ckC) - 0.25 * ckC; armRx = armRx * (1 - 0.3 * ckC) - 0.25 * ckC;
       }
       charRig.legL.rotation.x = legLx; charRig.legR.rotation.x = legRx;
+      charRig.kneeL.rotation.x = kneeLx; charRig.kneeR.rotation.x = kneeRx;
       charRig.armL.rotation.x = armLx; charRig.armR.rotation.x = armRx;
-      // v8: 실시간 전투 동작 — 구르기·돌진·공격·강타·방어 자세
+      charRig.elbowL.rotation.x = elbL; charRig.elbowR.rotation.x = elbR;
+      charRig.torso.rotation.y = swing * 0.10 * mv;
+      charRig.torso.rotation.x = 0.04 * mv + 0.05 * rk * mv;
+      charRig.head.rotation.x = -0.05 * rk * mv;
+      // v9: 실시간 전투 동작 — 구르기(중심축 공중제비)·공격(사선 베기)·강타(내려찍기)·돌진·방어·먹기
       if (battle.active) {
         var ra = rt.action;
         if (rt.rollT > 0) {
           var rp2 = 1 - rt.rollT / (rt.rollDur || 0.42);
-          charGroup.rotation.x = rp2 * Math.PI * 2;
-          charGroup.position.y = 0.12 + Math.sin(rp2 * Math.PI) * 0.22;
-          charRig.legL.rotation.x = -1.0; charRig.legR.rotation.x = -1.0; charRig.armL.rotation.x = -1.2; charRig.armR.rotation.x = -1.2;
-          charGroup.scale.y = 1.12 * 0.86;
+          var ang = rp2 * Math.PI * 2;
+          var P = 0.62;
+          charGroup.rotation.x = ang;
+          charGroup.position.y = P * (1 - Math.cos(ang));
+          charGroup.position.x -= Math.sin(player.yaw) * P * Math.sin(ang);
+          charGroup.position.z -= Math.cos(player.yaw) * P * Math.sin(ang);
+          charRig.legL.rotation.x = -1.25; charRig.kneeL.rotation.x = 1.75;
+          charRig.legR.rotation.x = -1.05; charRig.kneeR.rotation.x = 1.85;
+          charRig.armL.rotation.x = -1.35; charRig.elbowL.rotation.x = -1.55;
+          charRig.armR.rotation.x = -1.15; charRig.elbowR.rotation.x = -1.45;
+          charRig.torso.rotation.x = 0.36; charRig.head.rotation.x = 0.30;
+          charGroup.scale.y = 1.12 * 0.93;
         } else if (ra && ra.type === 'heavy') {
           if (ra.t < RT_MOVES.heavy.windup) {
             var hp2 = Math.min(1, ra.t / RT_MOVES.heavy.windup);
-            charRig.armR.rotation.x = -2.5 * hp2; charRig.armL.rotation.x = -2.2 * hp2;
-            charGroup.rotation.x += 0.08 * hp2;
+            charRig.armR.rotation.x = -2.6 * hp2; charRig.armL.rotation.x = -2.3 * hp2;
+            charRig.elbowR.rotation.x = -0.9 * hp2; charRig.elbowL.rotation.x = -0.8 * hp2;
+            charRig.torso.rotation.x = -0.18 * hp2; charGroup.rotation.x += 0.06 * hp2;
+            charRig.legR.rotation.x = 0.18 * hp2; charRig.kneeR.rotation.x = 0.22 * hp2;
           } else {
             var downK = Math.min(1, (ra.t - RT_MOVES.heavy.windup) / 0.12);
-            charRig.armR.rotation.x = -2.5 + 3.7 * downK; charRig.armL.rotation.x = -2.2 + 3.1 * downK;
-            charGroup.rotation.x += 0.08 + 0.36 * downK;
+            charRig.armR.rotation.x = -2.6 + 3.9 * downK; charRig.armL.rotation.x = -2.3 + 3.2 * downK;
+            charRig.elbowR.rotation.x = -0.9 + 0.8 * downK; charRig.elbowL.rotation.x = -0.8 + 0.8 * downK;
+            charRig.torso.rotation.x = -0.18 + 0.62 * downK;
+            charRig.legL.rotation.x = -0.35 * downK; charRig.kneeL.rotation.x = 0.55 * downK;
+            charRig.legR.rotation.x = 0.25 * downK; charRig.kneeR.rotation.x = 0.35 * downK;
+            charGroup.rotation.x += 0.06 + 0.30 * downK;
           }
         } else if (ra && ra.type === 'attack') {
           var ap = Math.min(1, ra.t / ra.dur);
-          charRig.armR.rotation.x = ap < 0.4 ? (-1.9 + 0.8 * (ap / 0.4)) : (-1.1 + 2.5 * ((ap - 0.4) / 0.6));
-          charRig.armL.rotation.x = -0.3 * Math.sin(ap * Math.PI);
+          if (ap < 0.37) {
+            var w0 = ap / 0.37;
+            charRig.armR.rotation.x = -1.75 - 0.5 * w0; charRig.armR.rotation.z = 0.14 + 0.55 * w0;
+            charRig.elbowR.rotation.x = -0.85; charRig.torso.rotation.y = -0.38 * w0;
+          } else {
+            var w1 = Math.min(1, (ap - 0.37) / 0.52);
+            charRig.armR.rotation.x = -2.25 + 2.75 * w1; charRig.armR.rotation.z = 0.69 - 1.05 * w1;
+            charRig.elbowR.rotation.x = -0.85 + 0.75 * w1;
+            charRig.torso.rotation.y = -0.38 + 0.85 * w1;
+            charRig.armL.rotation.x = -0.35 * Math.sin(ap * Math.PI);
+          }
         } else if (ra && ra.type === 'dash') {
-          charRig.armR.rotation.x = 0.9; charRig.armL.rotation.x = 0.7; charGroup.rotation.x += 0.42;
+          charRig.armR.rotation.x = 0.95; charRig.armL.rotation.x = 0.7;
+          charRig.elbowR.rotation.x = -0.5; charGroup.rotation.x += 0.42;
+          charRig.legL.rotation.x = 0.5; charRig.legR.rotation.x = -0.55; charRig.kneeR.rotation.x = 0.9;
         } else if (ra && ra.type === 'eat') {
-          charRig.armR.rotation.x = -1.9; charRig.armL.rotation.x = -1.6;
+          charRig.armR.rotation.x = -1.95; charRig.elbowR.rotation.x = -1.5;
+          charRig.armL.rotation.x = -1.75; charRig.elbowL.rotation.x = -1.5;
+          charRig.head.rotation.x = -0.22;
         } else if (rt.guard) {
-          charRig.armL.rotation.x = -1.35; charRig.armR.rotation.x = -1.05;
+          charRig.armL.rotation.x = -1.25; charRig.armR.rotation.x = -1.05;
+          charRig.elbowL.rotation.x = -1.65; charRig.elbowR.rotation.x = -1.55;
+          charRig.torso.rotation.x = 0.10; charRig.legL.rotation.x = -0.25; charRig.kneeL.rotation.x = 0.4;
+          charRig.legR.rotation.x = 0.22; charRig.kneeR.rotation.x = 0.35;
         }
       }
       var wantYaw = gn ? Math.atan2(gn.pos.x - player.x, gn.pos.z - player.z) : player.yaw;
@@ -4871,6 +5724,8 @@
       charDecal.material.opacity = state.crawling ? 0.28 : 0.55;
     }
     if (outpostDecal) outpostDecal.visible = outpostGroup.visible;
+
+    updateFxVisuals(t);
 
     if (rabbit.visible) {
       // v8: 실시간 전투 — 적 상태(spawn·chase·windup 예고·strike·recover·stagger·dead·flee)별 몸짓
@@ -4899,8 +5754,20 @@
         rabbit.scale.set(rbase * sxz * (1 + 0.04 * hf), rbase * sy * (1 - 0.04 * hop + 0.02 * Math.sin(t * 2.1)), rbase * sxz * (1 + 0.04 * hf));
         for (var ei = 0; ei < rabbitEars.length; ei++) {
           var earM = rabbitEars[ei];
-          var earFlat = (st === 'windup') ? 0.78 : 0;
-          earM.rotation.x = earM.userData.baseRx + Math.sin(t * 3.3 + ei * 1.7) * 0.07 + hop * 0.05 + earFlat;
+          var earFlat = (st === 'windup') ? (foe.atkKind === 'charge' ? 0.95 : 0.55) * Math.min(1, foe.t / (foe.dur || 0.6)) : 0;
+          earM.rotation.x = earM.userData.baseRx + Math.sin(t * 3.3 + ei * 1.7) * 0.07 + hop * 0.06 + earFlat;
+        }
+        // v9: 들짐승 관절 — 웅크림·도약·돌진·휘청에 따라 뒷다리·앞발·머리·귀가 따로 논다
+        if (rabbitRig.legL) {
+          var wkp = (st === 'windup') ? Math.min(1, foe.t / (foe.dur || 0.6)) : 0;
+          var hopPh = Math.sin(t * (st === 'strike' ? 20 : 9.5) + foe.seq);
+          var legSw = hop * 0.55 * hopPh;
+          rabbitRig.legL.rotation.x = (st === 'windup') ? -0.42 * wkp : ((st === 'stagger') ? -0.30 : legSw);
+          rabbitRig.legR.rotation.x = (st === 'windup') ? -0.42 * wkp : ((st === 'stagger') ? -0.30 : -legSw);
+          rabbitRig.foreL.rotation.x = (st === 'windup') ? 0.25 * wkp : ((st === 'strike') ? -0.75 : -legSw * 0.7);
+          rabbitRig.foreR.rotation.x = (st === 'windup') ? 0.25 * wkp : ((st === 'strike') ? 0.45 : legSw * 0.7);
+          rabbitRig.head.rotation.x = (st === 'windup') ? 0.30 * wkp : ((st === 'strike') ? -0.22 : Math.sin(t * 2.4 + foe.seq) * 0.045);
+          rabbitRig.body.position.y = (st === 'windup') ? -0.02 * wkp : hop * 0.02;
         }
       }
       // 예고 붉은 빛 · 피격 흰 번쩍임 (재질 emissive)
@@ -4908,11 +5775,11 @@
       if (mm2) {
         var hf2 = foe.hitFlash, gl = foe.glow;
         if (hf2 > 0.02) {
-          mm2.fur.emissive.setHex(0xffe2c0); mm2.light.emissive.setHex(0xffe2c0); mm2.pink.emissive.setHex(0xffb090);
-          mm2.fur.emissiveIntensity = hf2 * 0.9; mm2.light.emissiveIntensity = hf2 * 0.9; mm2.pink.emissiveIntensity = hf2 * 0.8;
+          mm2.fur.emissive.setHex(0xffe8d0); mm2.light.emissive.setHex(0xffe8d0); mm2.pink.emissive.setHex(0xffc0a0);
+          mm2.fur.emissiveIntensity = hf2 * 0.6; mm2.light.emissiveIntensity = hf2 * 0.6; mm2.pink.emissiveIntensity = hf2 * 0.5;
         } else if (gl > 0.02) {
           mm2.fur.emissive.setHex(0xff2a12); mm2.light.emissive.setHex(0xff3a18); mm2.pink.emissive.setHex(0xff2a12);
-          mm2.fur.emissiveIntensity = gl * 0.9; mm2.light.emissiveIntensity = gl * 0.8; mm2.pink.emissiveIntensity = gl * 0.9;
+          mm2.fur.emissiveIntensity = gl * 0.8; mm2.light.emissiveIntensity = gl * 0.7; mm2.pink.emissiveIntensity = gl * 0.8;
         } else if (mm2.fur.emissiveIntensity !== 0) {
           mm2.fur.emissiveIntensity = 0; mm2.light.emissiveIntensity = 0; mm2.pink.emissiveIntensity = 0;
         }
@@ -5000,6 +5867,7 @@
   if (hudToggle) hudToggle.addEventListener('click', function () { setHudCompact(!app.classList.contains('hud-compact')); });
   setHudCompact(true);
   if (charAxe) charAxe.visible = state.axeEquipped;
+  syncCharWeapon();
   placePlayerAtCamp(state.camp, true);   // v7: 도착 좌표·3인칭 카메라 초기 자세
   if (!state.tribe) {
     // v3: 첫 실행 — 종족을 고르면 거점이 열린다 (고르기 전까지는 첫 장면을 시작하지 않는다)
@@ -5114,6 +5982,7 @@
     setHudCompact: function (on) { setHudCompact(on); return app.classList.contains('hud-compact'); },
     setCamYaw: function (y) {
       camYaw = y;
+      rt.autoHold = 6;   // v9: 검수용으로 직접 돌린 시점은 잠시 자동 정렬하지 않는다
       if (camMode === 'follow') { updateFollowGoal(); camGoal = followGoal; camCur.pos.copy(followGoal.pos); camCur.look.copy(followGoal.look); camera.position.copy(camCur.pos); camera.lookAt(camCur.look); }
       return camYaw;
     },
@@ -5133,6 +6002,14 @@
     },
     rt: { attack: tryBasicAttack, heavy: tryHeavy, dash: tryDash, roll: tryRoll, guard: setGuard, flee: doFlee, eat: doBattleEat, clearCds: function () { rt.cdS1 = 0; rt.cdS2 = 0; rt.cdRoll = 0; rt.cdFlee = 0; updateRtPads(); } },
     setRtPaused: function (on) { rtPaused = !!on; return rtPaused; },
+    syncFx: function () { updateFxVisuals(performance.now() / 1000); return true; },
+    // v9: 검수용 — 전투 카메라를 측면 3/4 구도로 즉시 정렬(실제 게임에서는 updateRtBattle 이 서서히 맞춘다)
+    alignBattleCam: function () {
+      var adx = player.x - foe.x, adz = player.z - foe.z;
+      if (adx * adx + adz * adz > 0.01) { camYaw = Math.atan2(adx, adz) + 0.42; rt.autoHold = 3; rt.lastDrag = rt.clock; }
+      if (camMode === 'follow') { updateFollowGoal(); camGoal = followGoal; camCur.pos.copy(followGoal.pos); camCur.look.copy(followGoal.look); camera.position.copy(camCur.pos); camera.lookAt(camCur.look); }
+      return camYaw;
+    },
     // 검수용: 느린 헤드리스(SwiftShader ~2fps)에서도 전투 시뮬레이션을 빠르게 진행한다(고정 1/60초 스텝)
     rtStep: function (sec) {
       var step = 1 / 60, n = Math.max(1, Math.round((sec || step) / step));
@@ -5141,6 +6018,80 @@
         updateRtBattle(step, performance.now() + i * 16.7);
       }
       return { phase: rt.phase, foe: foe.state, hp: battle.b ? battle.b.enemy.hp : null };
+    },
+    // v9 (검수용 — 읽기 전용 + 최소 헬퍼)
+    v9: function () {
+      return {
+        rollBuf: rt.rollBuf, bufferMs: ROLL_BUFFER, hitstop: rt.hitstop,
+        rollCharges: rt.rollCharges, rollT: rt.rollT, invuln: rt.invuln,
+        chainT: rt.chainT, chainArmed: rt.chainArmed, shock: rt.shock,
+        slash: { active: rt.slashT > 0, kind: rt.slashKind, t: rt.slashT, dur: rt.slashDur, count: rt.slashCount || 0 },
+        rollCount: rt.rollCount || 0,
+        ghostVisible: ghostPool.filter(function (g) { return g.visible; }).length,
+        sfx: { muted: sfx.muted, ctx: !!sfx.ctx },
+        look: { hemiI: lookHemiI, keyI: lookKeyI, exp: lookExp, rimI: lookRimI },
+        camera: { autoHold: rt.autoHold, lastDrag: rt.lastDrag },
+        boss: null
+      };
+    },
+    slashInfo: function () {
+      return { active: slashGroup.visible && rt.slashT > 0, opacityEdge: slashEdge.material.opacity, opacityWide: slashWide.material.opacity, kind: rt.slashKind, yaw: slashGroup.rotation.y };
+    },
+    fxInfo: function () {
+      return { shock: shockRing.visible, aura: auraRing.visible, chain: chainRing.visible, shield: shieldMesh.visible, counter: counterRing.visible, foeLine: foeLine.visible, ring: foeRing.visible };
+    },
+    charInfo: function () {
+      var mc = 0; charBody.traverse(function (o) { if (o.isMesh) mc++; });
+      return {
+        meshes: mc, tribe: charBodyTribe, bodyScale: charBody.scale.toArray(),
+        height: (function () { var b = new THREE.Box3().setFromObject(charBody); return Math.round((b.max.y - b.min.y) * 100) / 100; })(),
+        width: (function () { var b = new THREE.Box3().setFromObject(charBody); return Math.round((b.max.x - b.min.x) * 100) / 100; })(),
+        axeVisible: !!(charAxe && charAxe.visible), clubVisible: !!(charClub && charClub.visible),
+        joints: Object.keys(charRig).filter(function (k) { return !!charRig[k]; }).length,
+        ghostPool: ghostPool.length, ghostMat: ghostPool.length ? ('#' + ghostPool[0].userData.mat.color.getHexString()) : null
+      };
+    },
+    foeInfo: function () {
+      var mc = 0; rabbit.traverse(function (o) { if (o.isMesh) mc++; });
+      return { meshes: mc, kind: foe.kind, ears: rabbitEars.length, rig: !!(rabbitRig.legL && rabbitRig.head), mats: Object.keys(rabbit.userData.mats || {}), tusks: !!(rTusks && rTusks.visible), scale: Math.round(rabbit.scale.x * 100) / 100 };
+    },
+    // 전투 화면 배치 — 사람과 적이 화면 중앙권에 들어오는지 (0..1 정규화 좌표)
+    battleFrame: function () {
+      var w = stageEl.clientWidth || window.innerWidth, h = stageEl.clientHeight || window.innerHeight;
+      var p = projectToStage(new THREE.Vector3(player.x, 1.2, player.z));
+      var f = projectToStage(new THREE.Vector3(foe.x, 0.5, foe.z));
+      return {
+        player: { x: Math.round(p.x / w * 100) / 100, y: Math.round(p.y / h * 100) / 100 },
+        foe: { x: Math.round(f.x / w * 100) / 100, y: Math.round(f.y / h * 100) / 100 },
+        sep: Math.round(Math.hypot(foe.x - player.x, foe.z - player.z) * 100) / 100,
+        camDist: Math.round(camera.position.distanceTo(new THREE.Vector3(player.x, 1, player.z)) * 100) / 100
+      };
+    },
+    sfx: function (muteOn) {
+      if (muteOn === undefined) return { muted: sfx.muted, hasCtx: !!sfx.ctx };
+      sfx.muted = !!muteOn; store.set('tp.sfxMuted', sfx.muted ? '1' : '0'); updateSoundBtn(); return sfx.muted;
+    },
+    // v9: 사냥터(전투 필드) · 평화 구역 · 들쉐 접근 상태
+    fieldInfo: function () {
+      initCritters();
+      var fk = Math.max(0, Math.min(1, state.fire / D.fire.max));
+      return {
+        arena: { x: ARENA.x, z: ARENA.z, r: ARENA.r, distFromFire: Math.round(Math.hypot(ARENA.x - FIRE_POS.x, ARENA.z - FIRE_POS.z) * 100) / 100 },
+        fire: Math.round(state.fire * 10) / 10, fireK: Math.round(fk * 100) / 100,
+        safeR: Math.round(safeRadius() * 100) / 100, safeRingVisible: safeRing.visible, safeRingOpacity: Math.round(safeRing.material.opacity * 100) / 100,
+        huntReturn: huntReturn ? { x: Math.round(huntReturn.x * 100) / 100, z: Math.round(huntReturn.z * 100) / 100 } : null,
+        darkT: Math.round(critterState.darkT * 10) / 10, stage: fk < 0.02 ? 3 : (fk < 0.42 ? 2 : (fk < 0.70 ? 1 : 0)), order: CRITTER_ORDER,
+        critters: critters.map(function (c) {
+          return { kind: c.kind, vis: c.g.visible, x: Math.round(c.x * 100) / 100, z: Math.round(c.z * 100) / 100,
+                   distFire: Math.round(Math.hypot(c.x - FIRE_POS.x, c.z - FIRE_POS.z) * 100) / 100, moving: c.moving };
+        })
+      };
+    },
+    // 검수용: 들쉐/안전링을 시간 흘리며 돌린다(헤드리스 2fps에서도 빠르게)
+    critterStep: function (sec) {
+      var step = 1 / 30, n = Math.max(1, Math.round((sec || step) / step));
+      for (var i = 0; i < n; i++) updateCritters(step, performance.now() / 1000 + i * step);
+      return true;
     }
   };
 })();

@@ -60,9 +60,10 @@ window.TP25D = (function () {
     if (canvas) canvas.setAttribute('aria-label', '원시 초원 거점 2.5D 화면');
 
     // ───────────────────────── 토스트·모달 ─────────────────────────
-    var toastTimer = 0;
+    var toastTimer = 0, toastSeq = 0;
     function toast(text, ms) {
       var el = $('#toast');
+      toastSeq++;
       el.textContent = text;
       el.classList.add('show');
       clearTimeout(toastTimer);
@@ -2338,7 +2339,8 @@ window.TP25D = (function () {
       seedBurst(fp.x, fp.y, 18, '#ffb050', 170, true, -40, 2.6);
       toast('🔥 모닥불에 불이 붙었다 — 거점이 열렸다!', 2400);
       saveState(); renderHud();
-      setTimeout(function () { toast('불씨는 계속 줄어든다 — 모닥불을 탭해 장작을 넣자', 2600); }, 3000);
+      var seq0 = toastSeq;   // v9: 3초 뒤 안내가 그 사이 다른 토스트(종족 변경 등)를 덮지 않게
+      setTimeout(function () { if (toastSeq === seq0) toast('불씨는 계속 줄어든다 — 모닥불을 탭해 장작을 넣자', 2600); }, 3000);
     }
 
     // ───────────────────────── 채집 ─────────────────────────
