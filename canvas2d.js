@@ -789,7 +789,7 @@ window.TP25D = (function () {
       if (first && !state.opened && !opening.active) {
         beginOpening();
       } else {
-        toast(r.same ? ('🦣 지금도 ' + r.name + '이다') : ('🦣 종족을 ' + r.name + '으로 바꿨다 — 진행은 그대로'), 2200);
+        toast(r.same ? ('🧍 지금도 ' + r.name + '이다') : ('🧍 종족을 ' + r.name + '으로 바꿨다 — 진행은 그대로'), 2200);
       }
     }
 

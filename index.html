@@ -629,9 +629,20 @@ button:focus-visible{outline:2px solid var(--amber);outline-offset:2px;}
 .tribe-card:active{transform:translateY(2px);box-shadow:0 1px 0 #120b06;}
 .tribe-card .t-ico{flex:none;width:50px;height:50px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:27px;
   background:radial-gradient(circle at 50% 42%, rgba(255,160,60,.28), rgba(255,160,60,.04));border:1px solid var(--line);}
+/* v8: 세 종족 모두 사람 아이콘 — 체구(큰 사람·작은 사람·보통 사람)에 맞춰 크기만 다르게 */
+.tribe-card .t-ico.ti-giant,.tribe-card .t-ico.ti-human,.tribe-card .t-ico.ti-dwarf{line-height:1;}
+.tribe-card .t-ico.ti-giant{font-size:34px;}
+.tribe-card .t-ico.ti-human{font-size:27px;}
+.tribe-card .t-ico.ti-dwarf{font-size:19px;}
+.id-badge .tb-ico{display:inline-block;line-height:1;}
+.id-badge .tb-ico.ti-giant{font-size:1.2em;}
+.id-badge .tb-ico.ti-human{font-size:1em;}
+.id-badge .tb-ico.ti-dwarf{font-size:.78em;}
+.icon-btn .tb-ico{display:inline-block;line-height:1;}
 .tribe-card .t-txt{flex:1;min-width:0;}
 .tribe-card b{display:block;font-family:Jua,Pretendard,sans-serif;font-size:20px;font-weight:400;color:#fff0dc;}
 .tribe-card small{display:block;margin-top:2px;font-size:12px;line-height:1.4;color:rgba(255,236,210,.78);word-break:keep-all;}
+.tribe-card small.t-evade{margin-top:3px;font-size:11.5px;font-weight:700;color:#9fd0ff;}
 .tribe-card.now{border-color:rgba(255,214,130,.85);box-shadow:0 0 0 2px rgba(255,179,71,.28), 0 4px 0 #120b06;}
 .tribe-card .t-now{flex:none;font-size:11px;font-weight:800;padding:3px 8px;border-radius:999px;color:#2a1405;background:var(--amber);}
 
@@ -684,6 +695,117 @@ button:focus-visible{outline:2px solid var(--amber);outline-offset:2px;}
 @media (prefers-reduced-motion:reduce){
   .node-tag.near .bubble::after,.interact-btn{animation:none;}
 }
+
+/* ─────────────────────────────────────────────────────────────
+   v8: 슬림 HUD(접기/펼치기) · 지도 줌 · 실시간 전투 HUD · 원시 공통 스킬
+   — #app.rt 는 3D 본선(app.js)에서만 붙는다. 2.5D 폴백(canvas2d.js)은 기존 화면 그대로.
+   ───────────────────────────────────────────────────────────── */
+#btn-hud-toggle{display:none;}
+#app.rt #btn-hud-toggle{display:flex;align-items:center;justify-content:center;font-size:15px;line-height:1;}
+#app.rt.hud-compact #hud-top{padding-bottom:9px;}
+#app.rt.hud-compact .brand .sub,
+#app.rt.hud-compact .goal,
+#app.rt.hud-compact .id-row,
+#app.rt.hud-compact .stats .sep,
+#app.rt.hud-compact .bag-word{display:none;}
+#app.rt.hud-compact .brand h1{font-size:18px;}
+#app.rt.hud-compact .stats{margin-top:5px;}
+#app.rt.hud-compact .fire-row{margin-top:4px;padding:3px 8px;}
+#app.rt.hud-compact .res-row{margin-top:4px;flex-wrap:nowrap;gap:3px;}
+#app.rt.hud-compact .res-chip{flex:1 1 0;min-width:0;padding:3px 1px;gap:2px;}
+#app.rt.hud-compact .res-chip .nm{display:none;}
+#app.rt.hud-compact .res-chip b{font-size:12px;}
+#app.rt.hud-compact .res-chip .ico{font-size:12px;}
+#app.rt.in-battle #hud-bottom{display:none;}
+/* v8(15:09): 전투 중(주변에 몬스터가 있을 때)에는 웅크리기 버튼을 조이스틱 위로 옮기고 또렷하게 강조 */
+#app.rt.in-battle .crouch-btn{left:16px;bottom:calc(var(--safe-b) + 140px);background:rgba(64,44,18,.92);border-color:var(--amber);color:#fff1d8;box-shadow:0 0 0 2px rgba(255,179,71,.3), 0 0 16px rgba(255,150,50,.5);}
+#app.rt .crouch-btn{opacity:.72;}
+#app.rt.in-battle .crouch-btn{opacity:1;}
+#app.rt #battle{display:none !important;}
+#app.rt.in-battle #vignette{background:radial-gradient(ellipse at 50% 42%, rgba(8,12,20,0) 58%, rgba(6,10,17,.34) 100%);}
+#app.rt.in-battle .next-step{display:none;}
+
+/* v8: 실시간 전투(3D 본선) — 화면을 가리지 않는 슬림 적 바 · 우하단 액션 · 쿨타임 링 · 한 줄 피드백 */
+#rt-battle{position:absolute;inset:0;z-index:36;pointer-events:none;}
+.rt-enemy{position:absolute;left:10px;right:10px;top:calc(var(--band-t, 110px) + 6px);
+  display:flex;align-items:center;gap:6px;padding:5px 10px;border-radius:14px;
+  background:rgba(26,18,12,.82);border:1px solid rgba(255,170,70,.45);
+  box-shadow:0 4px 16px rgba(0,0,0,.38);}
+.rt-enemy .grade{flex:none;}
+.rt-enemy b{font-family:Jua,Pretendard,sans-serif;font-size:16px;font-weight:400;color:#fff0dc;white-space:nowrap;flex:none;}
+.rt-enemy .bar.enemy-hp{flex:1;min-width:40px;height:11px;}
+.rt-enemy .bar.enemy-hp>i{background:linear-gradient(90deg,#c9502f,#ff8c4a);}
+.rt-enemy .num{flex:none;font-size:12px;font-weight:700;color:#ffe0c4;}
+.rt-enemy .num.tired{color:#ffe08a;}
+.rt-enemy .num.critical{color:#ff8a7a;}
+.rt-state{flex:none;padding:2px 7px;border-radius:999px;font-size:11px;font-weight:800;white-space:nowrap;line-height:1.3;color:#2a0d02;background:var(--amber-hot);animation:rtStatePulse .5s ease-in-out infinite alternate;}
+.rt-state.stagger{color:#1c2a12;background:rgba(168,212,138,.92);animation:none;}
+.rt-state.recover{color:#ffe9c2;background:rgba(96,74,52,.92);animation:none;}
+@keyframes rtStatePulse{from{filter:brightness(1)}to{filter:brightness(1.22)}}
+
+.rt-actions{position:absolute;right:10px;bottom:calc(var(--safe-b) + 12px);display:flex;flex-direction:column;align-items:flex-end;gap:7px;pointer-events:none;}
+.rt-row{display:flex;align-items:flex-end;gap:7px;pointer-events:none;}
+.rt-btn{position:relative;width:54px;height:54px;border-radius:50%;pointer-events:auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0;
+  font-family:Jua,Pretendard,sans-serif;font-size:12px;line-height:1.05;color:#fff2de;
+  background:radial-gradient(circle at 50% 34%, #5a4229, #2c1d10 82%);
+  border:1.6px solid rgba(255,200,130,.5);box-shadow:0 4px 0 #150d07, 0 6px 14px rgba(0,0,0,.4);
+  touch-action:manipulation;user-select:none;-webkit-user-select:none;}
+.rt-btn .rt-ico{font-size:19px;line-height:1;}
+.rt-btn .rt-lbl{font-size:10.5px;font-weight:700;letter-spacing:.01em;white-space:nowrap;color:#ffe9cc;}
+.rt-btn:active{transform:translateY(2px);box-shadow:0 1px 0 #150d07;}
+.rt-btn.attack{width:70px;height:70px;font-size:14px;background:radial-gradient(circle at 50% 32%, #ffb458, #d96a18 84%);border-color:rgba(255,232,190,.85);box-shadow:0 5px 0 #8a3f08, 0 8px 18px rgba(255,140,40,.35);}
+.rt-btn.attack .rt-ico{font-size:24px;}
+.rt-btn.attack .rt-lbl{color:#2a1405;font-size:12.5px;}
+.rt-btn.skill{border-color:rgba(255,190,110,.82);background:radial-gradient(circle at 50% 34%, #7a4a1c, #3a220c 84%);}
+.rt-btn.guard{border-color:rgba(160,200,235,.62);background:radial-gradient(circle at 50% 34%, #40607e, #1f3042 84%);}
+.rt-btn.guard.on{border-color:#bfe2ff;background:radial-gradient(circle at 50% 34%, #5b84aa, #2a4660 84%);box-shadow:0 0 0 2px rgba(140,200,255,.5), 0 0 18px rgba(110,180,255,.6);}
+.rt-btn.roll{border-color:rgba(200,190,160,.6);background:radial-gradient(circle at 50% 34%, #56604e, #2a3024 84%);}
+.rt-btn.util{background:radial-gradient(circle at 50% 34%, #3f5238, #1f2a1a 84%);border-color:rgba(168,212,138,.45);}
+.rt-btn:disabled{opacity:.45;filter:saturate(.5);}
+.rt-btn.cooling{filter:saturate(.7) brightness(.86);}
+.rt-btn.no-stam{border-color:rgba(255,120,90,.6);filter:saturate(.45) brightness(.84);}
+.rt-ring{position:absolute;inset:-2px;border-radius:50%;pointer-events:none;
+  background:conic-gradient(rgba(8,10,16,.78) var(--cd,0deg), rgba(8,10,16,0) 0);}
+.rt-btn .rt-ready{position:absolute;inset:-2px;border-radius:50%;pointer-events:none;border:2px solid rgba(255,220,140,.9);opacity:0;}
+.rt-btn.ready .rt-ready{animation:rtReady .5s ease-out 1;}
+.rt-dots{position:absolute;bottom:3px;left:50%;transform:translateX(-50%);display:flex;gap:3px;pointer-events:none;}
+.rt-dots i{display:block;width:6px;height:6px;border-radius:50%;background:rgba(255,255,255,.22);border:1px solid rgba(255,240,210,.45);}
+.rt-dots i.on{background:#ffe08a;box-shadow:0 0 5px rgba(255,210,110,.75);}
+.rt-trait{align-self:flex-end;padding:2px 9px;border-radius:999px;font-size:10.5px;font-weight:700;white-space:nowrap;color:#ffe9cc;background:rgba(20,14,10,.62);border:1px solid rgba(255,196,120,.28);}
+@keyframes rtReady{0%{opacity:.9;transform:scale(.9)}100%{opacity:0;transform:scale(1.28)}}
+
+.rt-toast{position:absolute;left:50%;bottom:calc(var(--safe-b) + 150px);transform:translateX(-50%) translateY(6px);
+  max-width:88%;padding:5px 14px;border-radius:999px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  background:rgba(18,12,8,.82);border:1px solid rgba(255,190,110,.45);
+  font-size:12.5px;font-weight:700;color:#ffe8c9;opacity:0;transition:opacity .18s ease, transform .18s ease;}
+.rt-toast.show{opacity:1;transform:translateX(-50%) translateY(0);}
+.rt-toast.hit{border-color:rgba(255,140,90,.85);color:#ffd8b8;}
+.rt-toast.good{border-color:rgba(168,212,138,.85);color:#e9fbdc;}
+
+.rt-alert{position:absolute;left:0;top:0;pointer-events:none;will-change:transform;z-index:2;}
+.rt-alert .rt-alert-in{display:inline-flex;align-items:center;gap:4px;padding:3px 10px;border-radius:999px;white-space:nowrap;word-break:keep-all;
+  font-family:Jua,Pretendard,sans-serif;font-size:14px;color:#2a0d02;
+  background:linear-gradient(180deg,#ffc46b,#ff8c3a);border:1.5px solid rgba(255,236,200,.9);
+  box-shadow:0 4px 12px rgba(0,0,0,.45), 0 0 16px rgba(255,130,50,.55);animation:rtAlertPulse .45s ease-in-out infinite alternate;}
+.rt-alert.stagger .rt-alert-in{background:linear-gradient(180deg,#cfe8b0,#96c273);color:#1c2a12;border-color:rgba(236,255,220,.85);animation:none;}
+.rt-alert.recover .rt-alert-in{background:linear-gradient(180deg,#e8d3b0,#b89668);color:#2a1a08;border-color:rgba(255,240,215,.8);animation:none;}
+@keyframes rtAlertPulse{from{transform:scale(.97)}to{transform:scale(1.05)}}
+.rt-alert.off{display:none;}
+
+.rt-result{position:absolute;inset:0;z-index:44;display:flex;align-items:center;justify-content:center;padding:18px;pointer-events:auto;
+  background:radial-gradient(ellipse at 50% 42%, rgba(6,10,17,.42), rgba(4,7,12,.78));}
+.rt-result-card{width:100%;max-width:360px;padding:20px 16px 16px;border-radius:22px;text-align:center;
+  background:linear-gradient(180deg,#32241a 0%,#1e140d 100%);border:1px solid var(--line-strong);
+  box-shadow:0 16px 44px rgba(0,0,0,.6), 0 0 30px rgba(255,150,50,.18);animation:sheetUp .24s ease-out;}
+.rt-result-card .res-head{font-size:23px;}
+.rt-result-card .res-loot{justify-content:center;}
+.rt-result-card .btn{margin-top:14px;}
+
+/* v8: 종족 고르기·종족 시트 — 원시 전투 스킬(전 종족 공통) 안내 */
+.tribe-skills{margin-top:10px;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px;font-size:12px;color:rgba(255,236,210,.78);}
+.tribe-skills .ts-title{width:100%;font-size:11.5px;font-weight:800;letter-spacing:.02em;color:#ffd48a;}
+.tribe-skills .ts-chip{display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:800;color:#ffe8c9;background:rgba(58,38,18,.9);border:1px solid rgba(255,190,110,.5);}
+.tribe-skills .ts-note{width:100%;font-size:11px;color:rgba(255,236,210,.56);}
 
 /* 좁은 화면 보정 */
 @media (max-width:424px){
@@ -740,6 +862,7 @@ button:focus-visible{outline:2px solid var(--amber);outline-offset:2px;}
     <div id="hurt-vignette" aria-hidden="true"></div>
     <div id="tags"></div>
     <div id="floats"></div>
+    <div id="rt-alert" class="rt-alert off" aria-hidden="true"><span class="rt-alert-in" id="rt-alert-txt">⚠️ 도약 박치기!</span></div>
     <button id="camp-tag" class="camp-tag off" type="button" aria-label="거점 이동"><span class="camp-bubble"><span class="ci">⛺</span><span id="camp-tag-text">전진 거점</span></span></button>
     <!-- v7: 자유 이동 조작 — 왼쪽 조이스틱 · 웅크리기 토글 · 근처 상호작용 버튼 -->
     <div id="touch-ctl" class="touch-ctl off">
@@ -758,14 +881,15 @@ button:focus-visible{outline:2px solid var(--amber);outline-offset:2px;}
         <span id="mode-badge" class="mode-badge" hidden>3D</span>
       </div>
       <div class="top-btns">
-        <button id="btn-tribe" class="icon-btn" aria-label="종족 바꾸기">🦣</button>
+        <button id="btn-hud-toggle" class="icon-btn" type="button" aria-label="상단 정보 펼치기" aria-expanded="false">▾</button>
+        <button id="btn-tribe" class="icon-btn" aria-label="종족 바꾸기">🧍</button>
         <button id="btn-help" class="icon-btn" aria-label="도움말">?</button>
         <button id="btn-reset" class="icon-btn" aria-label="처음부터 다시">↺</button>
       </div>
     </div>
     <p id="goal" class="goal">불을 지키며 돌도끼를 만들고 첫 사냥에 성공하자</p>
     <div class="id-row" id="id-row" hidden>
-      <span id="tribe-badge" class="id-badge tribe">🦣 거인족</span>
+      <span id="tribe-badge" class="id-badge tribe">🧍 거인족</span>
       <span id="cloth-badge" class="id-badge cloth" hidden>🧥 거인 가죽 망토</span>
       <span id="title-badge" class="id-badge title" hidden>들토끼 추적자</span>
       <span id="camp-badge" class="id-badge camp" hidden>🏕️ 본 거점</span>
@@ -1045,15 +1169,16 @@ button:focus-visible{outline:2px solid var(--amber);outline-offset:2px;}
           <li><b>무기 지키기</b> — 돌도끼는 <b>튼튼함 → 닳음 → 금 감 → 부러짐</b>으로 닳습니다(잔가지·돌 채집과 사냥 공격마다). 부러지면 맨손 수준이 되니 작업대에서 수리하세요.</li>
           <li><b>가방 무게 · 보관함</b> — 소지품이 많으면 <b>가벼움 → 묵직함 → 과적</b>으로 느려집니다. 모닥불의 <b>📦 거점 보관함</b>에 재료를 절반씩 내려놓으면 가방이 가벼워지고, 제작·장작 넣기 때 보관함 재료도 그대로 씁니다.</li>
           <li><b>몸 상태</b> — 체력은 숫자 대신 말로 보여 줍니다: <b>거뜬함 → 지침 → 숨 참 → 위태로움 → 탈진·기어가기</b>. 다치면 자세가 굽고 화면 가장자리에 붉은 숨결이 번집니다.</li>
-          <li><b>회복 포션</b> — 🍖 <b>육포</b> · 🍓 <b>열매</b> · 💧 <b>물</b>. 전투 중 <b>🍖 먹기</b> 버튼은 턴을 쓰지 않습니다. 몸 상태가 줄면 화면 아래 먹기 버튼이 나타납니다.</li>
-          <li><b>사냥</b> — ⚔️ 사냥하러 가면 <b>들토끼</b>와 턴제 전투. 매 턴 예고를 읽고 <b>공격 / 방어 / 도망</b> 중 하나를 고릅니다. 예고된 <b>도약 박치기</b>를 방어하면 들토끼가 휘청거려 한 턴 멈춥니다.</li>
+          <li><b>회복 포션</b> — 🍖 <b>육포</b> · 🍓 <b>열매</b> · 💧 <b>물</b>. 전투 중 <b>🍖 먹기</b> 버튼으로 바로 먹을 수 있습니다. 몸 상태가 줄면 화면 아래 먹기 버튼이 나타납니다.</li>
+          <li><b>사냥 (실시간 전투)</b> — ⚔️ 사냥하러 가면 <b>들토끼</b>·<b>야생 멧돼지</b>와 <b>실시간 전투</b>입니다. 화면을 가리지 않는 3D 무대에서 조이스틱·<b>WASD</b>로 적 주위를 돌며 싸웁니다. 적이 몸을 웅크리고 <b>붉게 빛나며 예고</b>하면 <b>🌀 구르기</b>로 피하거나 <b>🛡 방어</b>로 막아내세요 — 예고된 큰 기술을 받아치면 적이 <b>휘청</b>거려 반격 기회가 열립니다. 기본 이동은 경쾌한 달리기 기준이고, <b>🧎 웅크리기</b>로 몸을 낮추면 조용히 움직여 적이 더디게 눈치채고(예고가 길어짐), 반대로 <b>뛰면(달리면)</b> 적이 더 빨리 눈치챕니다. 전투 중에는 웅크리기 버튼이 조이스틱 위에 또렷하게 나타납니다.</li>
+          <li><b>전투 스킬</b> — 💥 <b>강타</b>(내려치기)는 짧은 준비 뒤 큰 피해·강한 넉백·경직, 🏃 <b>돌진</b>(뛰어들기)은 빠르게 파고들어 타격합니다. 두 스킬은 <b>기운(●)을 하나</b> 쓰고 버튼의 <b>링</b>이 다 차면 다시 준비됩니다(숫자 없음). 🛡 방어를 유지하면 기운이 찹니다. 공격 스킬은 <b>전 종족 공통</b>이고, 🌀 구르기는 종족마다 다른 평생 특성입니다 — 소인 <b>빠르게 구르기</b>(짧고 빠른 구르기, 구르는 내내 회피) · 거인 <b>단단하게 구르기</b>(느리지만 구르는 중 피해 크게 감소) · 평인 <b>두 번 구르기</b>(빠른 템포로 연속 두 번 — 별도 이동 속도 버프 없음). 직업별 스킬은 철기 시대에 열립니다. 전투 키: <b>J</b>/<b>Space</b> 공격 · <b>K</b> 강타 · <b>L</b> 돌진 · <b>R</b> 구르기 · <b>F</b> 방어 · <b>E</b> 먹기.</li>
           <li><b>탈진(기어가기)</b> — 쓰러져도 게임 오버가 아닙니다. 😮‍💨 <b>탈진</b> 상태로 기어 다니며(채집 2배 느림) 물·열매·육포를 먹거나 샘물·열매를 채집해 먹으면 일어납니다. 탈진 중 몬스터를 만나면 <b>죽은 척</b> — 위기는 넘기지만 시간이 흘러 불씨가 줄어듭니다(−25초).</li>
           <li><b>모닥불</b> — 🔥 모닥불을 탭하면 장작 넣기(고르기)·육포 말리기·잠시 쉬기·거점 보관함을 씁니다.</li>
-          <li><b>종족</b> — 🦣 <b>거인족</b>(큰 힘·무거운 짐도 거뜬, 느린 발) · 🐿️ <b>소인족</b>(가벼운 짐·빠른 발걸음) · 🧍 <b>평인족</b>(균형 잡힌 생존·확장 가방 제작). 상단의 종족 단추로 언제든 바꿀 수 있습니다(진행은 그대로).</li>
+          <li><b>종족</b> — 세 종족 모두 <b>사람</b>이고 체구만 다릅니다. 🧍 <b>거인족</b>(큰 사람 — 큰 힘·큰 체구, 무거운 짐도 거뜬) · 🧍 <b>소인족</b>(작은 사람 — 작고 가벼운 몸) · 🧍 <b>평인족</b>(보통 사람 — 균형 잡힌 생존·확장 가방 제작). 채집·이동·공격 기본은 전 종족 같고, 차이는 <b>회피(구르기) 특성</b>(소인 빠르게 · 거인 단단하게 · 평인 두 번)와 체구에만 있습니다. 상단의 종족 단추로 언제든 바꿀 수 있습니다(진행은 그대로).</li>
           <li><b>호칭과 깊은 숲길</b> — 들토끼를 부지런히 잡으면 <b>들토끼 추적자</b> → <b>토끼 학살자</b> 호칭이 붙고, 토끼 학살자가 되면 <b>깊은 숲길</b>이 열려 <b>야생 멧돼지</b>를 사냥할 수 있습니다(사냥하러 가기 → 사냥터 고르기).</li>
           <li><b>종족 의복 · 확장 가방</b> — 🔨 제작의 <b>방어구·의복</b>에서 종족 의복을 짓습니다. 거인 가죽 망토(느린 발 보완·더위 저항·큰 기술 한 번 흘려 넘김) / 소인 털 조끼(체력 완충·추위 저항·채집 추가 수확) / 평인 균형 의복(거인·소인 장점 절반씩·재빠른 상대에게 잘 맞힘). 평인족은 <b>확장 가방</b>으로 가방 한계를 넓힙니다.</li>
           <li><b>전진 거점</b> — 🔨 제작의 <b>거점·보관</b>에서 <b>전진 거점</b>을 세웁니다(잔가지 8 · 돌 6 · 섬유 4). 거점을 옮기려면 화면의 ⛺ 표지를 탭하세요 — 이동하는 시간만큼 불씨가 줄어듭니다(소인족은 빠르고, 과적하면 더 느립니다). 거점마다 <b>보관함이 따로</b> 있습니다.</li>
-          <li><b>걷기 · 둘러보기</b> — 내 발로 거점을 걸어 다닙니다. 왼쪽 조이스틱(끝까지 밀면 달리기) 또는 키보드 <b>WASD</b>·방향키(<b>Shift</b> 달리기 · <b>C</b> 웅크리기 · <b>E</b>/<b>Space</b> 상호작용). 무대 오른쪽을 드래그하면 시점을 360° 돌려 볼 수 있고, 가까이 가면 말풍선이 밝아지며 <b>채집 · 불씨 · 제작 · 이동</b> 버튼이 나타납니다.</li>
+          <li><b>걷기 · 둘러보기 · 지도 줌</b> — 내 발로 거점을 걸어 다닙니다. 왼쪽 조이스틱(끝까지 밀면 달리기) 또는 키보드 <b>WASD</b>·방향키(<b>Shift</b> 달리기 · <b>C</b> 웅크리기 · <b>E</b>/<b>Space</b> 상호작용). 무대 오른쪽을 드래그하면 시점을 360° 돌려 볼 수 있고, <b>두 손가락 핀치</b>(PC는 <b>마우스 휠</b> 또는 <b>+</b>/<b>−</b> 키)로 지도를 넓게 조감하거나 가까이 당겨 볼 수 있습니다. 가까이 가면 말풍선이 밝아지며 <b>채집 · 불씨 · 제작 · 이동</b> 버튼이 나타납니다. 오른쪽 위 <b>▾</b> 단추로 상단 정보를 접거나 펼칩니다.</li>
           <li><b>저장</b> — 진행은 이 기기에 자동 저장됩니다. ↺ 처음부터 다시로 모두 지울 수 있습니다.</li>
         </ul>
         <p class="help-foot">그래픽: 코드로 만든 로우폴리 3D · Three.js (MIT License) · 3D(WebGL)를 켤 수 없는 기기에서는 2.5D Canvas 화면으로 자동 전환됩니다 · 외부 이미지·음원 없음</p>
@@ -1066,10 +1191,15 @@ button:focus-visible{outline:2px solid var(--amber);outline-offset:2px;}
     <div class="backdrop" data-close></div>
     <section class="sheet" role="dialog" aria-modal="true" aria-label="종족">
       <div class="sheet-head">
-        <h2>🦣 종족</h2>
+        <h2>🧍 종족</h2>
         <button class="close-btn" data-close aria-label="닫기">✕</button>
       </div>
       <div class="tribe-list" id="tribe-list-sheet"></div>
+      <div class="tribe-skills" id="tribe-skills-sheet">
+        <span class="ts-title">원시 전투 스킬</span>
+        <span class="ts-chip">💥 강타</span><span class="ts-chip">🏃 돌진</span><span class="ts-chip">🌀 구르기</span>
+        <span class="ts-note">공격 스킬은 전 종족 공통 · 구르기(회피)는 종족 고유 특성(소인 날렵 · 거인 단단 · 평인 두 번) · 직업별 스킬은 철기 시대에 열린다</span>
+      </div>
       <p class="sheet-note">종족을 바꿔도 지금까지의 진행과 자원은 그대로입니다. 종족 의복은 바꾼 종족의 것을 새로 지어야 효과가 있습니다.</p>
     </section>
   </div>
@@ -1086,7 +1216,7 @@ button:focus-visible{outline:2px solid var(--amber);outline-offset:2px;}
         <button type="button" class="hunt-card" id="hunt-rabbit"><span class="h-ico" aria-hidden="true">🐇</span><span><b>들토끼</b><small>풀밭의 작은 들짐승 · 도약 박치기를 예고한다</small></span><span class="h-tag">초원</span></button>
         <button type="button" class="hunt-card" id="hunt-boar"><span class="h-ico" aria-hidden="true">🐗</span><span><b>야생 멧돼지</b><small>큰 돌진을 예고한다 · 몸을 틀어 피한다 · 전리품이 두툼하다</small></span><span class="h-tag" id="hunt-boar-tag">깊은 숲길</span></button>
       </div>
-      <p class="sheet-note" id="hunt-note">큰 기술(예고)을 방어하면 상대가 휘청거려 한 턴 멈춘다. 멧돼지는 재빨라서 평인 균형 의복이 잘 맞힌다.</p>
+      <p class="sheet-note" id="hunt-note">적이 몸을 웅크리고 붉게 빛나며 예고하면 구르기로 피하거나 방어로 받아쳐 휘청하게 만든다. 멧돼지는 재빨라서 평인 균형 의복이 잘 맞힌다.</p>
     </section>
   </div>
 
@@ -1094,8 +1224,13 @@ button:focus-visible{outline:2px solid var(--amber);outline-offset:2px;}
   <div id="tribe-select" class="tribe-overlay" hidden>
     <div class="tribe-box">
       <h2>종족을 고르자</h2>
-      <p class="tribe-lead">원시의 땅에 발을 들인다. 몸집에 따라 살아가는 방식이 달라진다.<br>한 번 고른 뒤에도 언제든 바꿀 수 있다.</p>
+      <p class="tribe-lead">원시의 땅에 발을 들인다. 세 종족 모두 사람이고, 몸집(큰 사람·작은 사람·보통 사람)과 회피 특성이 다르다.<br>한 번 고른 뒤에도 언제든 바꿀 수 있다.</p>
       <div class="tribe-list" id="tribe-list-first"></div>
+      <div class="tribe-skills" id="tribe-skills-first">
+        <span class="ts-title">원시 전투 스킬</span>
+        <span class="ts-chip">💥 강타</span><span class="ts-chip">🏃 돌진</span><span class="ts-chip">🌀 구르기</span>
+        <span class="ts-note">공격 스킬(강타·돌진)은 전 종족 공통 · 구르기(회피)는 종족마다 다른 평생 특성 · 직업별 스킬은 철기 시대에 열린다</span>
+      </div>
       <p class="tribe-note">거인족은 원정에, 소인족은 거점 순환에, 평인족은 넓은 가방에 강하다.</p>
     </div>
   </div>
@@ -1113,7 +1248,41 @@ button:focus-visible{outline:2px solid var(--amber);outline-offset:2px;}
     </section>
   </div>
 
-  <!-- 전투 -->
+  <!-- v8: 실시간 전투 HUD (3D 본선) — 화면을 가리지 않는 슬림 적 바 · 우하단 액션 · 스킬 쿨타임 링 -->
+  <div id="rt-battle" hidden>
+    <div class="rt-enemy" id="rt-enemy" aria-live="polite">
+      <span class="grade" id="rt-enemy-grade">들집승</span>
+      <b id="rt-enemy-name">들토끼</b>
+      <div class="bar enemy-hp" id="rt-enemy-bar" role="img" aria-label="적 상태"><i id="rt-enemy-fill"></i></div>
+      <span id="rt-enemy-word" class="num">멀쩡함</span>
+      <span id="rt-enemy-state" class="rt-state" hidden>예고</span>
+    </div>
+    <div class="rt-actions" id="rt-actions">
+      <div class="rt-trait" id="rt-trait">🌀 구르기 특성</div>
+      <div class="rt-row">
+        <button id="rt-skill1" class="rt-btn skill" type="button" aria-label="강타 — 내려치기"><span class="rt-ico" aria-hidden="true">💥</span><span class="rt-lbl">강타</span><span class="rt-ring" id="rt-skill1-ring"></span><span class="rt-ready"></span></button>
+        <button id="rt-skill2" class="rt-btn skill" type="button" aria-label="돌진 — 뛰어들기"><span class="rt-ico" aria-hidden="true">🏃</span><span class="rt-lbl">돌진</span><span class="rt-ring" id="rt-skill2-ring"></span><span class="rt-ready"></span></button>
+        <button id="rt-eat" class="rt-btn util" type="button" aria-label="먹기"><span class="rt-ico" id="rt-eat-ico" aria-hidden="true">🍖</span><span class="rt-lbl" id="rt-eat-lbl">먹기</span></button>
+        <button id="rt-flee" class="rt-btn util" type="button" aria-label="도망"><span class="rt-ico" aria-hidden="true">🏳️</span><span class="rt-lbl">도망</span></button>
+      </div>
+      <div class="rt-row">
+        <button id="rt-defend" class="rt-btn guard" type="button" aria-label="방어 — 누르거나 토글" aria-pressed="false"><span class="rt-ico" aria-hidden="true">🛡</span><span class="rt-lbl" id="rt-defend-lbl">방어</span></button>
+        <button id="rt-roll" class="rt-btn roll" type="button" aria-label="구르기 — 회피"><span class="rt-ico" aria-hidden="true">🌀</span><span class="rt-lbl" id="rt-roll-lbl">구르기</span><span class="rt-dots" id="rt-roll-dots" hidden><i></i><i></i></span><span class="rt-ring" id="rt-roll-ring"></span><span class="rt-ready"></span></button>
+        <button id="rt-attack" class="rt-btn attack" type="button" aria-label="공격"><span class="rt-ico" aria-hidden="true">🗡</span><span class="rt-lbl">공격</span></button>
+      </div>
+    </div>
+    <div id="rt-toast" class="rt-toast" role="status" aria-live="polite"></div>
+    <div id="rt-result" class="rt-result" hidden>
+      <div class="rt-result-card">
+        <div class="res-head" id="rt-result-title">사냥 성공!</div>
+        <div class="res-loot" id="rt-result-loot"></div>
+        <p class="res-sub" id="rt-result-sub"></p>
+        <button id="rt-btn-close" class="btn amber wide">모닥불로 돌아가기</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 전투 (2.5D 폴백 canvas2d.js 전용 — 3D 본선에서는 #rt-battle 을 쓴다) -->
   <div id="battle" class="battle" hidden>
     <div class="battle-dim"></div>
     <section class="battle-card" role="dialog" aria-modal="true" aria-label="전투">

@@ -32,23 +32,26 @@
     tribes: {
       order: ['giant', 'dwarf', 'human'],
       list: {
+        // v8(2026-12-27): 세 종족 모두 사람(체구만 다름 — 큰 사람/작은 사람/보통 사람). 동물 아이콘·표현 없음.
+        //   · 채집·이동 시간은 전 종족 같은 시간(timeMult 1.0) — 종족별 '느림' 페널티 없음.
+        //   · 종족 차이는 체구(체력·가방 한계·추위/더위 체질)와 회피(구르기 3종 — 빠르게·단단하게·두 번)에만 둔다.
         giant: {
-          id: 'giant', name: '거인족', icon: '🦣',
-          line: '큰 힘·무거운 짐도 거뜬 (원정 유리, 느린 발)',
-          hpMult: 1.25, carryMult: 1.4, timeMult: 1.12,
+          id: 'giant', name: '거인족', build: '큰 사람', icon: '🧍',
+          line: '큰 사람 — 큰 힘·큰 체구, 무거운 짐도 거뜬 (원정 유리)',
+          hpMult: 1.25, carryMult: 1.4, timeMult: 1.0,
           coldExtraMult: 0.5,   // 추위에 강함 — 밤 추위 추가 감소 ×0.5
           dayHeat: 0.12         // 더위에 약함 — 땡볕(낮) 불씨 감소 +0.12 (망토를 입으면 사라진다)
         },
         dwarf: {
-          id: 'dwarf', name: '소인족', icon: '🐿️',
-          line: '가벼운 짐·빠른 발걸음 (분산 거점 왕복 유리)',
-          hpMult: 1.0, carryMult: 0.78, timeMult: 0.85,
+          id: 'dwarf', name: '소인족', build: '작은 사람', icon: '🧍',
+          line: '작은 사람 — 작고 가벼운 몸 (분산 거점에 유리)',
+          hpMult: 1.0, carryMult: 0.78, timeMult: 1.0,
           coldExtraMult: 1.2,   // 추위에 약함 — 밤 추위 추가 감소 ×1.2 (조끼를 입으면 절반으로)
           dayHeat: -0.08        // 더위에 강함 — 땡볕(낮) 불씨 감소 −0.08
         },
         human: {
-          id: 'human', name: '평인족', icon: '🧍',
-          line: '균형 잡힌 생존·큰 가방 제작 가능',
+          id: 'human', name: '평인족', build: '보통 사람', icon: '🧍',
+          line: '보통 사람 — 균형 잡힌 생존·큰 가방 제작 가능',
           hpMult: 1.0, carryMult: 1.0, timeMult: 1.0,
           coldExtraMult: 1.0, dayHeat: 0
         }
@@ -476,7 +479,7 @@
     if (w >= lim.heavyAt) return { key: 'heavy', word: '묵직함', weight: w, slow: DATA.bag.heavySlow };
     return { key: 'light', word: '가벼움', weight: w, slow: 1 };
   }
-  // v3: 종족·의복의 시간 배율 — 거인은 느리고(1.12), 소인은 빠르고(0.85), 의복이 보정한다 (거인 망토 ×0.88 · 평인 의복 ×0.94)
+  // v3: 종족·의복의 시간 배율 — v8: 종족 기본 배율은 전 종족 1.0(채집·이동 시간 같음), 의복의 시간 보정만 남긴다 (거인 망토 ×0.88 · 평인 의복 ×0.94)
   function tribeTimeMult(state) {
     var t = tribeOf(state);
     var m = t ? t.timeMult : 1;
@@ -586,7 +589,7 @@
   function isDark(state) { return !!(state.opened && state.fire <= 0); }
   function isCrawling(state) { return !!state.crawling; }
 
-  // 채집 소요 시간: 돌도끼 = 2배 빠름 / 어둠 = 1.8배 느림 / 탈진 = 2배 느림 / 가방 무게 / 비 오면 샘물 빠름 / v3: 종족·의복 시간 배율 (겹치면 곱해서)
+  // 채집 소요 시간: 돌도끼 = 2배 빠름 / 어둠 = 1.8배 느림 / 탈진 = 2배 느림 / 가방 무게 / 비 오면 샘물 빠름 / v8: 종족 기본 배율 1.0(전 종족 같음), 의복 보정만 곱한다
   function gatherSeconds(nodeKey, state) {
     var n = DATA.nodes[nodeKey];
     var sec = n.seconds;
@@ -610,9 +613,7 @@
     if (bm.key === 'heavy') parts.push('묵직해서 느림');
     if (bm.key === 'over') parts.push('과적이라 느림');
     if (state.weather === 'rain' && state.crawling === false) parts.push('비 와서 샘물이 넘침');
-    var t = tribeOf(state), c = clothingOf(state);
-    if (t && t.id === 'dwarf') parts.push('소인족의 빠른 몸놀림');
-    if (t && t.id === 'giant' && !(c && c.timeMult)) parts.push('거인족이라 느림');
+    // v8: 종족별 '느림/빠름' 문구 제거 — 채집 시간은 전 종족 같다
     return parts.join(' · ');
   }
 
