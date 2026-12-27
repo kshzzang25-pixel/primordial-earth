@@ -2336,7 +2336,7 @@
     var fk = Math.max(0, Math.min(1, state.fire / D.fire.max));
     var on = state.opened && !!state.tribe && !battle.active && !opening.active;
     var stage = fk < 0.02 ? 3 : (fk < 0.42 ? 2 : (fk < 0.70 ? 1 : 0));
-    if (stage === 3) critterState.darkT += dt; else critterState.darkT = Math.max(0, critterState.darkT - dt * 1.5);
+    if (on && stage === 3) critterState.darkT += dt; else critterState.darkT = Math.max(0, critterState.darkT - dt * 1.5);
     // 한 줄 안내(숫자 없음) — 단계가 바뀔 때 한 번씩
     if (on && stage !== critterState.lastHint) {
       if (stage === 2) toast('🐭 불빛이 줄자 들쥐들이 어둠에서 슬쓸 기여 나온다… 불씨를 살리자', 2800);
