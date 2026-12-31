@@ -698,12 +698,13 @@
   // v13 A3: 첫 제작 '발명' 연출 — 처음 만든 도구일 때만 1.2초 느린 장면 + 한 줄 + 불티
   var firstCraft = { kind: null, t: 0, label: '' };
   var FIRST_CRAFT_LINE = {
-    axe: ['사람이 처음으로 돌을 손도끼로 다듬었다', '이제 나무와 바위를 헤쳐 나갈 수 있다'],
+    axe: ['사람이 처음으로 손도끼를 다듬었다', '돌을 깨고 갈아 — 이제 나무와 바위를 헤쳐 나간다'],
     spear: ['사람이 처음으로 돌을 긴 자루에 묶어 던졌다', '한 자루뿐 — 던지면 부러진다'],
     polished: ['거친 돌을 갈아 매끈한 날을 세웠다', '신석기의 손 — 더 단단하고 오래간다']
   };
   function firstCraftScene(kind) {
     var L = FIRST_CRAFT_LINE[kind] || FIRST_CRAFT_LINE.axe;
+    closeModal('#modal-craft');   // 모달 뒤에 가리지 않게 장면을 보여 준다
     firstCraft.kind = kind; firstCraft.t = 1.25; firstCraft.label = L[0];
     showTitleBanner(L[0], L[1], '처음 만든 도구');
     burstFx(sparkFx, player.x, 1.0, player.z, 14, 1.8, 1.4);
