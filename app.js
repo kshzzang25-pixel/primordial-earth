@@ -235,10 +235,10 @@
     bagEl.textContent = '🎒 ' + bm.word;
     bagEl.className = 'num bag-word ' + bm.key;
     app.dataset.bagState = bm.key;
-    ['wood', 'stone', 'fiber', 'meat', 'hide', 'berry', 'water', 'jerky', 'drywood', 'resinwood'].forEach(function (r) {
-      $('#res-' + r).textContent = String(state.res[r] || 0);
+    ['wood', 'stone', 'fiber', 'meat', 'hide', 'berry', 'water', 'jerky', 'drywood', 'resinwood', 'fat'].forEach(function (r) {
+      var el = $('#res-' + r); if (el) el.textContent = String(state.res[r] || 0);
     });
-    ['drywood', 'resinwood'].forEach(function (r) {
+    ['drywood', 'resinwood', 'fat'].forEach(function (r) {
       var chip = $('#chip-' + r);
       if (chip) chip.hidden = !((state.res[r] || 0) > 0 || ((state.stash && state.stash[r]) || 0) > 0);
     });
@@ -310,9 +310,9 @@
     $('#next-step-text').textContent = nsText;
     $('#next-step').setAttribute('data-step', nsKey);
 
-    $('#craft-badge').hidden = !(C.canCraftAxe(state) || C.canRepairAxe(state) || C.canCraftClothing(state) || C.canCraftBigBag(state) || C.canBuildOutpost(state));
+    $('#craft-badge').hidden = !(C.canCraftAxe(state) || C.canRepairAxe(state) || C.canCraftClothing(state) || C.canCraftBigBag(state) || C.canBuildOutpost(state) || C.canCraftSpear(state) || C.canCraftPolished(state) || C.canCraftGrind(state));
     var lcb = $('#land-craft-badge'); if (lcb) lcb.hidden = $('#craft-badge').hidden;
-    $('#craft-sub').textContent = state.axeEquipped ? ('돌도끼 · ' + C.axeWord(state)) : '작업대 · 돌도끼';
+    $('#craft-sub').textContent = state.axeEquipped ? ((state.polishedAxe ? '간석기 도끼' : '돌도끼') + ' · ' + C.axeWord(state)) : '작업대 · 돌도끼';
     $('#hunt-sub').textContent = state.crawling ? '들토끼 · 탈진 상태' : (C.boarUnlocked(state) ? '들토끼 · 멧돼지' : ('들토끼 · ' + C.weaponWord(state)));
     if (charAxe) charAxe.visible = C.axeUsable(state);   // 부러진 돌도끼는 손에서 사라진다
     syncCharWeapon();
@@ -340,6 +340,8 @@
     $('#badge-dark').hidden = !dark; if (dark) badges++;
     $('#badge-crawl').hidden = !state.crawling; if (state.crawling) badges++;
     $('#badge-flame').hidden = !(state.flame > 0); if (state.flame > 0) badges++;
+    var wetS = C.wetStage(state); var wetB = $('#badge-wet');
+    if (wetB) { wetB.hidden = !wetS.word; if (wetS.word) { wetB.textContent = '💧 ' + wetS.word; badges++; } }
     var srow = $('#status-row');
     var wasHidden = srow.hidden;
     srow.hidden = badges === 0;
@@ -494,6 +496,73 @@
     renderClothingRecipe();
     renderBigBagRecipe();
     renderOutpostRecipe();
+    // v13: 돌창 · 간석기 도끼 · 갈돌
+    renderSpearRecipe();
+    renderPolishedRecipe();
+    renderGrindRecipe();
+  }
+
+  // ───────────── v13: 돌창 · 간석기 도끼 · 갈돌 제작 ─────────────
+  function renderSpearRecipe() {
+    var sp = D.spear, stEl = $('#spear-state'), btn = $('#btn-spear-now');
+    if (!stEl || !btn) return;
+    var broken = state.spear === 'broken';
+    var cost = broken ? sp.repair : sp.cost;
+    var w = C.available(state, 'wood'), s = C.available(state, 'stone');
+    var cw = $('#cost-spear-wood'), cs = $('#cost-spear-stone');
+    cw.innerHTML = '🪵 잔가지 <b>' + w + '/' + cost.wood + '</b>'; cs.innerHTML = '🪨 돌 <b>' + s + '/' + cost.stone + '</b>';
+    cw.classList.toggle('ok', w >= cost.wood); cs.classList.toggle('ok', s >= cost.stone);
+    stEl.classList.remove('ok');
+    if (state.spear === 'ready') {
+      stEl.textContent = '한 자루 소지'; stEl.classList.add('ok');
+      btn.disabled = true; btn.textContent = '소지 중 ✔ 돌창';
+    } else if (C.canCraftSpear(state)) {
+      stEl.textContent = broken ? '부러짐 — 손질 가능' : '제작 가능'; stEl.classList.add('ok');
+      btn.disabled = false; btn.textContent = broken ? '🗡️ 손질해 다시 만들기' : '🗡️ 돌창 만들기';
+    } else {
+      stEl.textContent = broken ? '부러진 돌창' : '미제작';
+      btn.disabled = true; btn.textContent = broken ? '🪨 돌 1 · 🪵 잔가지 1이 필요하다' : '🪵 잔가지 2 · 🪨 돌 2가 필요하다';
+    }
+  }
+  function renderPolishedRecipe() {
+    var pa = D.polishedAxe, stEl = $('#polished-state'), btn = $('#btn-polished-now');
+    if (!stEl || !btn) return;
+    var s = C.available(state, 'stone'), f = C.available(state, 'fiber');
+    var cs = $('#cost-pol-stone'), cf = $('#cost-pol-fiber');
+    cs.innerHTML = '🪨 돌 <b>' + s + '/' + pa.cost.stone + '</b>'; cf.innerHTML = '🌾 섬유 <b>' + f + '/' + pa.cost.fiber + '</b>';
+    cs.classList.toggle('ok', s >= pa.cost.stone); cf.classList.toggle('ok', f >= pa.cost.fiber);
+    var why = C.polishedReason(state);
+    stEl.classList.remove('ok');
+    if (why === null) {
+      stEl.textContent = '갈아 다듬을 수 있다'; stEl.classList.add('ok');
+      btn.disabled = false; btn.textContent = '🪓 간석기 도끼 만들기';
+    } else if (why === 'owned') {
+      stEl.textContent = '가지고 있음'; stEl.classList.add('ok');
+      btn.disabled = true; btn.textContent = '완성 ✔ 간석기 도끼';
+    } else if (why === 'no-axe') {
+      stEl.textContent = '돌도끼 필요'; btn.disabled = true; btn.textContent = '돌도끼를 먼저 만들자';
+    } else {
+      stEl.textContent = '재료 부족'; btn.disabled = true; btn.textContent = '🪨 돌 3 · 🌾 섬유 1이 필요하다';
+    }
+  }
+  function renderGrindRecipe() {
+    var gr = D.grindstone, stEl = $('#grind-state'), btn = $('#btn-grind-now');
+    if (!stEl || !btn) return;
+    var s = C.available(state, 'stone'), w = C.available(state, 'wood');
+    var cs = $('#cost-grind-stone'), cw = $('#cost-grind-wood');
+    cs.innerHTML = '🪨 돌 <b>' + s + '/' + gr.cost.stone + '</b>'; cw.innerHTML = '🪵 잔가지 <b>' + w + '/' + gr.cost.wood + '</b>';
+    cs.classList.toggle('ok', s >= gr.cost.stone); cw.classList.toggle('ok', w >= gr.cost.wood);
+    var why = C.grindReason(state);
+    stEl.classList.remove('ok');
+    if (why === null) {
+      stEl.textContent = '만들 수 있다'; stEl.classList.add('ok');
+      btn.disabled = false; btn.textContent = '🪨 갈돌 만들기';
+    } else if (why === 'owned') {
+      stEl.textContent = '세워 둠'; stEl.classList.add('ok');
+      btn.disabled = true; btn.textContent = '완성 ✔ 갈돌';
+    } else {
+      stEl.textContent = '재료 부족'; btn.disabled = true; btn.textContent = '🪨 돌 3 · 🪵 잔가지 2가 필요하다';
+    }
   }
 
   // ───────────────────────── v3: 종족 의복 · 확장 가방 · 전진 거점 제작 ─────────────────────────
@@ -623,7 +692,50 @@
     if (!r.ok) { toast('재료가 부족하다'); return; }
     if (charAxe) charAxe.visible = true;
     saveState(); renderHud(); renderCraft();
-    toast('🪓 돌도끼 완성! 이제 채집이 훨씬 빠르다', 2200);
+    if (r.first) firstCraftScene('axe');
+    else toast('🪓 돌도끼 완성! 이제 채집이 훨씬 빠르다', 2200);
+  }
+  // v13 A3: 첫 제작 '발명' 연출 — 처음 만든 도구일 때만 1.2초 느린 장면 + 한 줄 + 불티
+  var firstCraft = { kind: null, t: 0, label: '' };
+  var FIRST_CRAFT_LINE = {
+    axe: ['사람이 처음으로 돌을 손도끼로 다듬었다', '이제 나무와 바위를 헤쳐 나갈 수 있다'],
+    spear: ['사람이 처음으로 돌을 긴 자루에 묶어 던졌다', '한 자루뿐 — 던지면 부러진다'],
+    polished: ['거친 돌을 갈아 매끈한 날을 세웠다', '신석기의 손 — 더 단단하고 오래간다']
+  };
+  function firstCraftScene(kind) {
+    var L = FIRST_CRAFT_LINE[kind] || FIRST_CRAFT_LINE.axe;
+    firstCraft.kind = kind; firstCraft.t = 1.25; firstCraft.label = L[0];
+    showTitleBanner(L[0], L[1], '처음 만든 도구');
+    burstFx(sparkFx, player.x, 1.0, player.z, 14, 1.8, 1.4);
+    sfxPlay('ready');
+  }
+  function doSpear() {
+    if (battle.active) return;
+    var r = C.craftSpear(state);
+    if (!r.ok) { toast(r.reason === 'owned' ? '🗡️ 돌창은 한 자루만 가진다' : '🪵 잔가지·🪨 돌이 더 필요하다'); return; }
+    saveState(); renderHud(); renderCraft();
+    if (r.first) firstCraftScene('spear');
+    else toast(r.repaired ? '🗡️ 부러진 돌창을 손질해 다시 들었다 — 한 자루뿐' : '🗡️ 돌창 완성', 2200);
+  }
+  function doPolished() {
+    if (battle.active) return;
+    var r = C.craftPolished(state);
+    if (!r.ok) {
+      if (r.reason === 'owned') toast('🪓 이미 간석기 도끼를 쓰고 있다');
+      else if (r.reason === 'no-axe') toast('🪓 돌도끼를 먼저 만들자');
+      else toast('🪨 돌 3 · 🌾 섬유 1이 필요하다');
+      return;
+    }
+    saveState(); renderHud(); renderCraft();
+    if (r.first) firstCraftScene('polished');
+    else toast('🪓 간석기 도끼 완성 — 더 매끈하고 오래간다', 2200);
+  }
+  function doGrind() {
+    if (battle.active) return;
+    var r = C.craftGrind(state);
+    if (!r.ok) { toast(r.reason === 'owned' ? '🪨 갈돌이 이미 있다' : '🪨 돌 3 · 🪵 잔가지 2가 필요하다'); return; }
+    saveState(); renderHud(); renderCraft();
+    toast('🪨 갈돌 완성 — 육포를 말리면 지방이 두 조각 나온다', 2400);
   }
 
   function doRepair() {
@@ -668,7 +780,7 @@
   }
 
   // ───────────────────────── 모닥불 시트 ─────────────────────────
-  var STASH_NAMES = { wood: '🪵 잔가지', stone: '🪨 돌', fiber: '🌾 섬유', meat: '🥩 고기', hide: '🟫 가죽', drywood: '🪵 마른 장작', resinwood: '🔥 송진 장작' };
+  var STASH_NAMES = { wood: '🪵 잔가지', stone: '🪨 돌', fiber: '🌾 섬유', meat: '🥩 고기', hide: '🟫 가죽', drywood: '🪵 마른 장작', resinwood: '🔥 송진 장작', jerky: '🍖 육포', berry: '🍓 열매', water: '💧 물' };
   function renderStash() {
     var list = $('#stash-list');
     if (!list) return;
@@ -815,7 +927,7 @@
       else if (r.reason === 'full') toast('🍖 육포가 가득 찼다');
       return;
     }
-    toast('🍖 육포 완성! (고기 1 → 육포 1 · 불씨 −' + D.jerky.fireCost + '%)', 2000);
+    toast('🍖 육포 완성! (고기 1 → 육포 1 · 불씨 −' + D.jerky.fireCost + '%)' + (r.fat ? ' · 🧈 지방 +' + r.fat : ''), 2200);
     saveState(); renderHud();
     if (!$('#modal-craft').hidden) renderCraft();
     if (!$('#modal-fire').hidden) renderFireModal();
@@ -825,7 +937,7 @@
     var r = C.restAtCampfire(state);
     if (r.reason === 'no-fire') { toast('💨 모닥불이 꺼져 있어 쉴 수 없다'); return; }
     if (!r.ok) { toast('🔥 이미 기운이 가득하다'); return; }
-    toast('💤 모닥불 곁에서 쉬었다 — 체력·스태미나 회복!', 1900);
+    toast(r.slowed ? '💤 젖은 몸으로 불 곁에 앉았다 — 몸이 마르며 기운이 조금씩 돌아온다' : '💤 모닥불 곁에서 쉬었다 — 체력·스태미나 회복!', 2000);
     saveState(); renderHud();
     closeModal('#modal-fire');
   }
@@ -920,6 +1032,11 @@
     boar.querySelector('small').textContent = unlocked
       ? '큰 돌진을 예고한다 · 몸을 틀어 피한다 · 전리품이 두툼하다'
       : '「토끼 학살자」 호칭을 얻으면 깊은 숲길이 열린다';
+    // v13: 유인 미끼 — 지방 1조각으로 짐승을 끌어내 기습한다
+    var fat = state.res.fat || 0;
+    var rb = $('#hunt-rabbit-bait'), bb = $('#hunt-boar-bait');
+    if (rb) { rb.disabled = fat < 1; rb.classList.toggle('locked', fat < 1); var t1 = $('#hunt-rabbit-bait-tag'); if (t1) t1.textContent = fat > 0 ? '지방 ' + fat : '지방 필요'; }
+    if (bb) { bb.disabled = fat < 1 || !unlocked; bb.classList.toggle('locked', fat < 1 || !unlocked); var t2 = $('#hunt-boar-bait-tag'); if (t2) t2.textContent = !unlocked ? '호칭 필요' : (fat > 0 ? '지방 ' + fat : '지방 필요'); }
     openModal('#modal-hunt');
   }
 
@@ -944,9 +1061,10 @@
 
   // v3: 새 호칭 배너 (전투 결과 위에 뜼어 오른다)
   var titleBannerTimer = 0;
-  function showTitleBanner(word, note) {
+  function showTitleBanner(word, note, smallLabel) {
     var el = $('#title-banner');
     if (!el) return;
+    var sm = el.querySelector('.tb-small'); if (sm) sm.textContent = smallLabel || '새 호칭 획득';
     $('#title-banner-word').textContent = word;
     $('#title-banner-sub').textContent = note || '';
     el.classList.add('show');
@@ -1676,13 +1794,23 @@
     hemi.color.copy(lookHemiSky); hemi.groundColor.copy(lookHemiGnd);
     moon.color.copy(lookKey);
     rim.color.copy(lookRim);
-    hemi.intensity = lookHemiI * env;
-    moon.intensity = lookKeyI * env;
+    // v13 A4: 밤에는 모닥불 온기 밖을 더 어둡게 — 불이 넉넉하면 숨을 쉴 만하고, 약하거나 꺼지면 더 컴컴하다.
+    //  (HUD는 DOM이라 영향 없음 · v11 밤 가독성 위에서 불 곁만 따뜻하게 남긴다)
+    var nightDim = 1, nightFog = 1;
+    if (state.weather === 'night') {
+      var fkL = state.opened ? Math.max(0, Math.min(1, state.fire / D.fire.max)) : 0;
+      if (!state.opened) { nightDim = 0.92; nightFog = 0.90; }
+      else if (fkL < 0.02) { nightDim = 0.62; nightFog = 0.50; }
+      else if (fkL < 0.42) { nightDim = 0.72; nightFog = 0.62; }
+      else { nightDim = 0.84; nightFog = 0.74; }
+    }
+    hemi.intensity = lookHemiI * env * nightDim;
+    moon.intensity = lookKeyI * env * nightDim;
     rim.intensity = lookRimI * env;
     fillLight.intensity = 0.22 * env * (state.weather === 'day' ? 1 : 0.35);
     // v8: 지도 줌아웃 시 안개를 멀리 밀어 지형·숲이 멀리까지 읽히게
     var zf = 1 + (zoomCur - 1) * 0.45;
-    scene.fog.color.copy(lookFog); scene.fog.near = lookFogNear * zf; scene.fog.far = lookFogFar * Math.max(1, zf - 0.15);
+    scene.fog.color.copy(lookFog); scene.fog.near = lookFogNear * zf * nightFog; scene.fog.far = lookFogFar * Math.max(1, zf - 0.15) * nightFog;
     renderer.toneMappingExposure = lookExp;
     var skyKey = (state.climate || 'meadow') + ':' + wl.sky;
     if (lookSkyIdx !== skyKey) {
@@ -2726,6 +2854,175 @@
   var BOUND_C = { x: 0, z: -0.35 }, BOUND_R = 24.5, CAM_BOUND_R = 26.5;
   // v9(22:25~22:26 지시): 거점(모닥불)과 분리된 전용 사냥터(전투 필드) — 모닥불에서 약 8.7m 떨어진 탁 트인 마른풀 초원
   var ARENA = { x: 7.4, z: 4.4, r: 3.7 };
+
+  // ═════════════════════ v13: 온기 반경 · 밤 눈빛 · 부족민 · 돌창 투적 ═════════════════════
+  // A1: 모닥불 온기 반경 — 지면에 번지는 따뜻한 빛 한 겹. 반경은 safeRadius()와 같은 값으로 묶는다(온기 = 안전 반경).
+  var warmTex = makeRadialTexture([[0, 'rgba(255,180,96,0.58)'], [0.5, 'rgba(255,150,68,0.28)'], [0.85, 'rgba(255,132,54,0.11)'], [1, 'rgba(255,120,40,0)']]);
+  var warmDisc = new THREE.Mesh(new THREE.CircleGeometry(1, 48), new THREE.MeshBasicMaterial({ map: warmTex, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
+  warmDisc.rotation.x = -Math.PI / 2; warmDisc.position.set(FIRE_POS.x, 0.034, FIRE_POS.z); warmDisc.renderOrder = 1; warmDisc.visible = false; scene.add(warmDisc);
+  var warmInfo = { radius: 0, discR: 0, opacity: 0, pose: 0 };
+  var warmT = 0, warmPoseAmt = 0;
+
+  // A4: 풀숲 눈빛 — 밤에 사냥터 풀숲 가장자리에서 작은 점 2~4쌍이 번짝였다 사라진다 (낮 0, 불이 약할수록 늘어남)
+  var nightEyes = { pairs: [], visible: false, count: 0 };
+  (function buildNightEyes() {
+    var eyeTex = makeRadialTexture([[0, 'rgba(255,250,220,1)'], [0.25, 'rgba(255,240,180,0.9)'], [0.6, 'rgba(220,200,120,0.25)'], [1, 'rgba(200,180,100,0)']]);
+    var spots = [[-4.2, -2.0], [4.5, -2.7], [ARENA.x - 3.9, ARENA.z - 0.4], [ARENA.x + 0.4, ARENA.z + 4.0]];
+    for (var i = 0; i < spots.length; i++) {
+      var g = new THREE.Group();
+      for (var s = -1; s <= 1; s += 2) {
+        var m = new THREE.Mesh(new THREE.PlaneGeometry(0.085, 0.085), new THREE.MeshBasicMaterial({ map: eyeTex, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, color: 0xfff0b8 }));
+        m.position.set(s * 0.075, 0.26 + (i % 2) * 0.08, 0);
+        g.add(m);
+      }
+      g.position.set(spots[i][0], 0, spots[i][1]); g.visible = false; g.renderOrder = 3; scene.add(g);
+      nightEyes.pairs.push({ g: g, phase: i * 1.7 + 0.5, rate: 0.62 + i * 0.19, mats: [g.children[0].material, g.children[1].material] });
+    }
+  })();
+  function updateNightEyes(t) {
+    var night = (state.weather === 'night') && state.opened && !battle.active && !opening.active;
+    var fk = Math.max(0, Math.min(1, state.fire / D.fire.max));
+    var want = !night ? 0 : (fk < 0.02 ? 4 : (fk < 0.42 ? 3 : 2));
+    nightEyes.count = want; nightEyes.visible = want > 0;
+    for (var i = 0; i < nightEyes.pairs.length; i++) {
+      var p = nightEyes.pairs[i], on = night && i < want;
+      p.g.visible = on;
+      if (!on) { p.mats[0].opacity = 0; p.mats[1].opacity = 0; continue; }
+      var ph = (t * p.rate + p.phase) % 4.6;
+      var op = ph < 2.4 ? Math.sin(ph / 2.4 * Math.PI) : 0;
+      op = Math.max(0, Math.min(1, op)) * (fk < 0.42 ? 0.95 : 0.8);
+      p.mats[0].opacity = op; p.mats[1].opacity = op;
+      p.g.position.y = 0.02 * Math.sin(t * 0.8 + p.phase);
+      p.g.lookAt(player.x, 0.26, player.z);
+    }
+  }
+
+  // A5: 부족민 — 기존 사람 리그(charBody)를 복제해 기후별 복식 색·체형으로. 말 대신 몸짓(웅크리기 → 손바닥 → 고기).
+  var TRIBESMAN_WAIT = { x: -3.9, z: -1.1 };
+  var TRIBESMAN_FIRE = { x: 0.98, z: -0.42 };
+  var tribesman = { g: null, rig: {}, shelter: null, climate: null, x: TRIBESMAN_WAIT.x, z: TRIBESMAN_WAIT.z, moving: false, approachT: 0 };
+  function buildTribesmanShelter(tb) {
+    var g = new THREE.Group();
+    var clothC = tb.shelter === 'grass' ? 0xb9aa70 : (tb.shelter === 'reed' ? 0x6f7f56 : (tb.shelter === 'hide' ? 0x9a7a56 : 0xd8dee6));
+    var clothM = new THREE.MeshStandardMaterial({ color: clothC, roughness: 0.95, side: THREE.DoubleSide, flatShading: true });
+    if (tb.shelter === 'grass' || tb.shelter === 'hide') {
+      var cone = new THREE.Mesh(new THREE.ConeGeometry(1.02, 1.45, 7, 1, true), clothM); cone.position.y = 0.74; g.add(cone);
+      for (var i = 0; i < 5; i++) {
+        var a = i / 5 * Math.PI * 2;
+        var pole = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.03, 1.75, 5), barkDarkMat);
+        pole.position.set(Math.cos(a) * 0.34, 0.86, Math.sin(a) * 0.34); pole.rotation.set(Math.sin(a) * 0.3, 0, -Math.cos(a) * 0.3); g.add(pole);
+      }
+    } else {
+      for (var s = -1; s <= 1; s += 2) {
+        var post = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 1.25, 5), woodMat); post.position.set(s * 0.62, 0.6, 0); g.add(post);
+      }
+      var ridge = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 1.5, 5), woodMat); ridge.rotation.z = Math.PI / 2; ridge.position.y = 1.22; g.add(ridge);
+      var drape = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.25), clothM); drape.position.set(0, 0.62, 0); drape.rotation.x = -0.32; g.add(drape);
+      var back = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.25), clothM); back.position.set(0, 0.62, -0.34); back.rotation.x = -0.5; g.add(back);
+    }
+    for (var k = 0; k < 5; k++) {
+      var ha = k / 5 * Math.PI * 2;
+      var hs = new THREE.Mesh(new THREE.DodecahedronGeometry(0.075, 0), rockDarkMat); hs.position.set(0.92 + Math.cos(ha) * 0.2, 0.05, 0.32 + Math.sin(ha) * 0.2); g.add(hs);
+    }
+    shadowOn(g);
+    g.position.set(TRIBESMAN_WAIT.x + 0.9, 0, TRIBESMAN_WAIT.z - 1.05);
+    g.rotation.y = -0.5; g.visible = false;
+    scene.add(g);
+    return g;
+  }
+  function buildTribesman() {
+    var tb = C.tribesmanOf(state);
+    if (tribesman.g && tribesman.climate === state.climate) return;
+    if (tribesman.g) scene.remove(tribesman.g);
+    if (tribesman.shelter) scene.remove(tribesman.shelter);
+    ['legL', 'legR', 'armL', 'armR', 'kneeL', 'kneeR', 'elbowL', 'elbowR', 'torso', 'head'].forEach(function (k) { if (charRig[k]) charRig[k].name = 'rig_' + k; });
+    var g = new THREE.Group();
+    var body = charBody.clone(true);
+    var swap = {};
+    function matKey(m) { return m === charMats.tunic ? 'tunic' : (m === charMats.pants ? 'pants' : (m === charMats.fur ? 'accent' : null)); }
+    body.traverse(function (o) {
+      if (o.userData && o.userData.ghostSkip) { o.visible = false; return; }
+      if (!o.isMesh) return;
+      var k = matKey(o.material);
+      if (!k) return;
+      if (!swap[k]) { swap[k] = o.material.clone(); swap[k].color.setHex(k === 'tunic' ? tb.tunic : (k === 'pants' ? tb.pants : tb.accent)); }
+      o.material = swap[k];
+    });
+    g.add(body);
+    var rig = {};
+    ['legL', 'legR', 'armL', 'armR', 'kneeL', 'kneeR', 'elbowL', 'elbowR', 'torso', 'head'].forEach(function (k) { var n = body.getObjectByName('rig_' + k); if (n) rig[k] = n; });
+    g.scale.setScalar(1.12 * tb.scale);
+    g.position.set(TRIBESMAN_WAIT.x, 0, TRIBESMAN_WAIT.z);
+    g.rotation.y = 0.5;
+    scene.add(g);
+    tribesman.g = g; tribesman.rig = rig; tribesman.climate = state.climate; tribesman.body = body;
+    tribesman.colors = { tunic: swap.tunic ? '#' + swap.tunic.color.getHexString() : null, pants: swap.pants ? '#' + swap.pants.color.getHexString() : null, accent: swap.accent ? '#' + swap.accent.color.getHexString() : null };
+    tribesman.shelter = buildTribesmanShelter(tb);
+    tribesman.shelter.visible = true;
+    tribesman.x = TRIBESMAN_WAIT.x; tribesman.z = TRIBESMAN_WAIT.z;
+  }
+  function tribesmanDist() { return Math.hypot(player.x - tribesman.x, player.z - tribesman.z); }
+  function updateTribesman(dt, t) {
+    buildTribesman();
+    var st = state.tribesman || { step: 0, joined: false };
+    var g = tribesman.g; if (!g) return;
+    g.visible = !!state.opened && !opening.active;
+    if (!g.visible) return;
+    var body = tribesman.body, rig = tribesman.rig;
+    var near = tribesmanDist();
+    if (!st.joined) {
+      g.position.set(tribesman.x, 0, tribesman.z);
+      body.position.y = -0.30 + 0.012 * Math.sin(t * 1.7);
+      if (rig.legL) { rig.legL.rotation.x = -0.95; rig.legR.rotation.x = -0.8; }
+      if (rig.kneeL) { rig.kneeL.rotation.x = 1.55; rig.kneeR.rotation.x = 1.4; }
+      if (rig.torso) rig.torso.rotation.x = 0.28 + (st.step >= 1 ? 0.04 : 0.12);
+      if (rig.armL) { rig.armL.rotation.x = -0.75; rig.armR.rotation.x = -0.6; }
+      if (rig.head) rig.head.rotation.x = st.step >= 1 ? -0.12 : 0.2;
+      if (near < 5.2) g.rotation.y += wrapAngle(Math.atan2(player.x - g.position.x, player.z - g.position.z) - g.rotation.y) * (1 - Math.exp(-dt * 3));
+      if (st.step === 0 && player.crouch && near <= D.tribesman.nearR - 0.2 && !battle.active) {
+        tribesman.approachT += dt;
+        if (tribesman.approachT >= D.tribesman.approachSec) {
+          tribesman.approachT = 0;
+          var r = C.tribesmanGreet(state, 'crouch');
+          if (r.ok) { toast('🧍 ' + C.tribesmanOf(state).name + ' 부족민과 눈이 마주쳤다 — ' + r.text, 3200); saveState(); renderHud(); }
+        }
+      } else tribesman.approachT = 0;
+      return;
+    }
+    var dx = TRIBESMAN_FIRE.x - tribesman.x, dz = TRIBESMAN_FIRE.z - tribesman.z, d = Math.sqrt(dx * dx + dz * dz);
+    tribesman.moving = d > 0.08;
+    if (tribesman.moving) {
+      var step = Math.min(d, 1.5 * dt);
+      tribesman.x += dx / d * step; tribesman.z += dz / d * step;
+      g.rotation.y += wrapAngle(Math.atan2(dx, dz) - g.rotation.y) * (1 - Math.exp(-dt * 6));
+      body.position.y = 0.03 * Math.abs(Math.sin(t * 7));
+      if (rig.legL) { rig.legL.rotation.x = Math.sin(t * 7) * 0.4; rig.legR.rotation.x = -Math.sin(t * 7) * 0.4; }
+      if (rig.kneeL) { rig.kneeL.rotation.x = 0.2; rig.kneeR.rotation.x = 0.2; }
+      if (rig.torso) rig.torso.rotation.x = 0.06;
+      if (rig.armL) { rig.armL.rotation.x = -Math.sin(t * 7) * 0.3; rig.armR.rotation.x = Math.sin(t * 7) * 0.3; }
+    } else {
+      // 불 곁에 앉아 사람이 가까이 오면 고개를 끄덕인다
+      g.rotation.y += wrapAngle(Math.atan2(FIRE_POS.x - tribesman.x, FIRE_POS.z - tribesman.z) - g.rotation.y) * (1 - Math.exp(-dt * 4));
+      body.position.y = -0.40 + 0.012 * Math.sin(t * 1.5);
+      if (rig.legL) { rig.legL.rotation.x = -1.35; rig.legR.rotation.x = -1.25; }
+      if (rig.kneeL) { rig.kneeL.rotation.x = 2.15; rig.kneeR.rotation.x = 2.0; }
+      if (rig.torso) rig.torso.rotation.x = 0.16;
+      if (rig.armL) { rig.armL.rotation.x = -0.55; rig.armR.rotation.x = -0.45; }
+      var nod = near < 3.4 ? Math.max(0, Math.sin(t * 2.2)) * 0.2 : 0;
+      if (rig.head) rig.head.rotation.x = -0.05 + nod;
+    }
+    g.position.set(tribesman.x, 0, tribesman.z);
+  }
+
+  // B2: 던지는 돌창 — 포물선으로 날아가 맞힌 뒤 부러진다(회수 없음)
+  var spearMesh = (function () {
+    var g = new THREE.Group();
+    var shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.028, 1.35, 6), woodMat); shaft.rotation.x = Math.PI / 2; g.add(shaft);
+    var tip = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.2, 5), rockDarkMat); tip.rotation.x = Math.PI / 2; tip.position.z = 0.75; g.add(tip);
+    g.visible = false; g.rotation.order = 'YXZ'; scene.add(g);
+    return g;
+  })();
+  var spearThrow = { active: false, t: 0, dur: 0.22, from: { x: 0, y: 1.2, z: 0 }, to: { x: 0, y: 0.6, z: 0 } };
   // v10: 사냥터 입구 깃발을 흙길 입구(4.95, 2.85)에서 길 오른쪽 바깥 2.4m + 거점 쪽 0.6m 물러난 자리로 — 대치(전투) 시야에서 완전히 빠진다
   var HUNT_ENTRY = { x: 4.95, z: 2.85 };
   var HUNT_FLAG = { x: 5.56, z: 0.45 };
@@ -4331,7 +4628,7 @@
     var res = C.gatherNode(state, node.type);
     if (!res.ok) { toast('🎒 ' + D.resNames[def.res] + '이(가) 가득 찼다'); return; }
     node.present = false;
-    node.respawnAt = performance.now() + def.respawnMs;
+    node.respawnAt = performance.now() + def.respawnMs * (C.isWinter(state) ? D.winter.respawnMult : 1);
     pulseChip(def.res);
     floatingText(node.anchor, '+' + res.gained + ' ' + def.icon);
     var msg = def.icon + ' ' + D.resNames[def.res] + ' +' + res.gained + (res.capped ? ' (가방 가득)' : '');
@@ -4439,7 +4736,9 @@
              hitstop: 0, rollBuf: 0, bufX: 0, bufZ: 1, chainT: 0, chainArmed: false, rollGhostT: 0, sparkT: 0,
              lastDrag: -99, autoHold: 0, slashT: 0, slashDur: 0.2, slashKind: 'basic', shock: 0, slashCount: 0, rollCount: 0,
              // v11: 소인 급소(치명타) 창 · 마지막 타격 기록 · 돌진 속도
-             critT: 0, critHitT: 0, lastHit: null, dashSpeed: 0 };
+             critT: 0, critHitT: 0, lastHit: null, dashSpeed: 0,
+             // v13: 착지 스킬 창(구르기 끝 0.22초) · 유인 기습
+             landT: 0, landBuff: null, landCount: 0, landLast: null, ambush: false };
 
   function foeDef() { return FOE_DEF[foe.kind] || FOE_DEF.rabbit; }
   // 받침 유무에 맞춰 '을/를' 조사 — '도약 박치기를', '들이받기를'처럼 자연스럽게
@@ -4603,6 +4902,88 @@
     window.addEventListener('pointerdown', un, { passive: true });
     window.addEventListener('keydown', un);
   })();
+
+  // ═════ v13 A2/A1: 앰비언트 — 날싸 바람·비·천둥 + 모닥불 타닥. Web Audio 합성, 사용자 제스처(sfxUnlock) 뒤 재생 ═════
+  var amb = { built: false, gains: { wind: 0, rain: 0, thunder: 0, fireCrackle: 0 }, tgt: { wind: 0, rain: 0, fireCrackle: 0 },
+    layers: { wind: null, rain: null, fireCrackle: null }, crackleAt: 0, thunderIn: 0, nextFlash: 5, thunderCount: 0, flashCount: 0, time: 0 };
+  function ambBuild() {
+    if (amb.built) return true;
+    var c = sfxInit(); if (!c || !sfx.noise) return false;
+    try {
+      var nSrc = function () { var s = c.createBufferSource(); s.buffer = sfx.noise; s.loop = true; s.start(0); return s; };
+      var wf = c.createBiquadFilter(); wf.type = 'lowpass'; wf.frequency.value = 320; wf.Q.value = 0.5;
+      var wg = c.createGain(); wg.gain.value = 0.0001;
+      var wl = c.createOscillator(); wl.frequency.value = 0.13; var wlg = c.createGain(); wlg.gain.value = 0.05; wl.connect(wlg); wlg.connect(wg.gain); wl.start();
+      nSrc().connect(wf); wf.connect(wg); wg.connect(sfx.master);
+      var rf = c.createBiquadFilter(); rf.type = 'bandpass'; rf.frequency.value = 2400; rf.Q.value = 0.4;
+      var rg = c.createGain(); rg.gain.value = 0.0001;
+      nSrc().connect(rf); rf.connect(rg); rg.connect(sfx.master);
+      var cg = c.createGain(); cg.gain.value = 1; cg.connect(sfx.master);
+      amb.layers.wind = wg; amb.layers.rain = rg; amb.layers.fireCrackle = cg;
+      amb.built = true;
+      return true;
+    } catch (e) { amb.built = false; return false; }
+  }
+  function ambThunder() {
+    var c = sfx.ctx; if (!c || !sfx.noise) return;
+    try {
+      var t0 = c.currentTime;
+      var s = c.createBufferSource(); s.buffer = sfx.noise; s.loop = true;
+      var f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.setValueAtTime(180, t0); f.frequency.exponentialRampToValueAtTime(60, t0 + 1.8);
+      var g = c.createGain(); g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.34, t0 + 0.08); g.gain.exponentialRampToValueAtTime(0.12, t0 + 0.7); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 2.2);
+      s.connect(f); f.connect(g); g.connect(sfx.master); s.start(t0); s.stop(t0 + 2.3);
+    } catch (e) {}
+    amb.thunderCount++;
+    amb.gains.thunder = 1;
+  }
+  function updateAmbient(dt) {
+    amb.time += dt;
+    var c = sfx.ctx;
+    var running = !!(c && c.state === 'running');
+    if (!sfx.muted && running && !amb.built) ambBuild();
+    var cl = state.climate || 'meadow', w = state.weather;
+    var fk = Math.max(0, Math.min(1, state.fire / D.fire.max));
+    var fdx = player.x - FIRE_POS.x, fdz = player.z - FIRE_POS.z, fdist = Math.sqrt(fdx * fdx + fdz * fdz);
+    var tw = 0.02, tr = 0;
+    if (w === 'dusk') tw = 0.12; else if (w === 'night') tw = 0.05; else if (w === 'rain') tw = cl === 'desert' ? 0.17 : 0.12;
+    if (w === 'rain') {
+      if (cl === 'wetland') tr = 0.17; else if (cl === 'meadow') tr = 0.12; else tr = 0.04;
+      if (cl === 'snow') tw = 0.17;   // 눈보라 = 칼바람
+    }
+    if (cl === 'snow' && w === 'dusk') tw = 0.15;
+    var tc = (state.opened && fk > 0.02 && fdist < 16) ? Math.pow(Math.max(0, 1 - fdist / 16), 1.8) * (0.35 + 0.65 * fk) : 0;
+    var muted = sfx.muted || !amb.built;
+    var k = 1 - Math.exp(-dt * (muted ? 8 : 1.4));
+    amb.tgt.wind = tw; amb.tgt.rain = tr; amb.tgt.fireCrackle = tc;
+    amb.gains.wind += ((muted ? 0 : tw) - amb.gains.wind) * k;
+    amb.gains.rain += ((muted ? 0 : tr) - amb.gains.rain) * k;
+    amb.gains.fireCrackle += ((muted ? 0 : tc) - amb.gains.fireCrackle) * k;
+    amb.gains.thunder = Math.max(0, amb.gains.thunder - dt * 0.8);
+    if (amb.built) {
+      try {
+        amb.layers.wind.gain.value = Math.max(0.0001, amb.gains.wind * 0.5);
+        amb.layers.rain.gain.value = Math.max(0.0001, amb.gains.rain * 0.42);
+      } catch (e) {}
+      if (amb.gains.fireCrackle > 0.02 && !sfx.muted && amb.time >= amb.crackleAt) {
+        amb.crackleAt = amb.time + (0.09 + Math.random() * 0.32) / (0.3 + amb.gains.fireCrackle);
+        if (running) {
+          try { sfxNoise(0.02 + Math.random() * 0.03, 0.05 + amb.gains.fireCrackle * 0.22, 1600 + Math.random() * 3600, null, 2.6); } catch (e) {}
+        }
+      }
+      if (amb.thunderIn > 0) {
+        amb.thunderIn -= dt;
+        if (amb.thunderIn <= 0) { amb.thunderIn = 0; ambThunder(); }
+      }
+      if (w === 'rain' && cl !== 'desert' && state.opened) {
+        amb.nextFlash -= dt;
+        if (amb.nextFlash <= 0) {
+          amb.nextFlash = 9 + Math.random() * 9;
+          flashScreen(); amb.flashCount++;
+          amb.thunderIn = 0.9 + Math.random() * 1.0;
+        }
+      } else if (w !== 'rain') { amb.nextFlash = 3 + Math.random() * 3; }
+    }
+  }
 
   // ── v8: 슬림 전투 HUD 헬퍼 ──
   function rtToast(text, cls, ms) {
@@ -4792,6 +5173,7 @@
     if (!canAct() || rt.cdS1 > 0) return false;
     if (rt.action && rt.action.type !== 'attack') return false;
     if (state.stamina < RT_MOVES.heavy.stam) { rtToast('기운이 모자라다 — 방어로 숨을 고르자', 'hit', 1100); return false; }
+    consumeLand();
     spendStamina(RT_MOVES.heavy.stam);
     faceFoe();
     var skh = tribeSkills().heavy;
@@ -4807,6 +5189,7 @@
     if (!canAct() || rt.cdS2 > 0) return false;
     if (rt.action && rt.action.type !== 'attack') return false;
     if (state.stamina < RT_MOVES.dash.stam) { rtToast('기운이 모자라다 — 방어로 숨을 고르자', 'hit', 1100); return false; }
+    consumeLand();
     spendStamina(RT_MOVES.dash.stam);
     var dx = foe.x - player.x, dz = foe.z - player.z, d = Math.sqrt(dx * dx + dz * dz);
     if (d > 0.01 && d < 7.5) { rt.dashX = dx / d; rt.dashZ = dz / d; player.yaw = Math.atan2(dx, dz); }
@@ -4842,6 +5225,57 @@
     var mx = ux * 0.86 + rx2 * sideSign * 0.5, mz = uz * 0.86 + rz2 * sideSign * 0.5;
     var ml = Math.sqrt(mx * mx + mz * mz) || 1;
     return { x: mx / ml, z: mz / ml, input: false };
+  }
+  // v13 B1: 구르기 착지 창(0.22초) 안에 스킬을 이으면 종족별 착지 스킬이 붙는다
+  function consumeLand() {
+    if (!(rt.landT > 0 && !rt.landBuff)) return null;
+    var tr = state.tribe || 'human';
+    rt.landT = 0; rt.landBuff = tr; rt.landCount++;
+    if (tr === 'giant') { rt.shock = 0.42; burstFx(dustFx, player.x, 0.08, player.z, 12, 2.2, 0.5); rtToast('🦶 착지 땅울림 — 이어지는 한 방에 적이 휘청한다', 'good', 1200); sfxPlay('roll_heavy'); }
+    else if (tr === 'dwarf') { burstFx(dustFx, player.x, 0.06, player.z, 4, 0.9, 0.3); rtToast('🤫 소리 없이 착지 — 이어지는 한 방은 급소!', 'good', 1200); }
+    else { rtToast('🌀 착지 연계 — 다음 한 방이 더 묵직하다', 'good', 1000); }
+    return tr;
+  }
+  // v13 B2: 돌창은 공격을 길게 눌러(0.35초) 던진다 — 맞히면 크게 휘청, 던지면 부러진다(회수 없음)
+  function tryThrow() {
+    if (!canAct() || rt.atkCd > 0) return false;
+    if (rt.action && rt.action.type !== 'attack') return false;
+    if (state.spear !== 'ready') { rtToast('🗡️ 돌창이 없다 — 제작 → 무기·도구에서 돌창을 만들자', '', 1400); return false; }
+    faceFoe();
+    rt.action = { type: 'throw', t: 0, dur: 0.42, hitAt: 0.20, hit: false };
+    rt.atkCd = 1.05;
+    var dx = foe.x - player.x, dz = foe.z - player.z, dd = Math.sqrt(dx * dx + dz * dz) || 1;
+    spearThrow.active = true; spearThrow.t = 0; spearThrow.dur = 0.20;
+    spearThrow.from = { x: player.x + Math.sin(player.yaw) * 0.5, y: 1.35, z: player.z + Math.cos(player.yaw) * 0.5 };
+    spearThrow.to = { x: foe.x, y: foe.kind === 'boar' ? 0.85 : 0.6, z: foe.z };
+    spearMesh.position.set(spearThrow.from.x, spearThrow.from.y, spearThrow.from.z);
+    spearMesh.visible = true;
+    sfxPlay('swing_heavy');
+    rtToast('🗡️ 돌창을 던졌다!', '', 700);
+    updateRtPads();
+    return true;
+  }
+  function updateSpearThrow(t) {
+    if (!spearThrow.active) return;
+    var u = Math.max(0, Math.min(1, t / spearThrow.dur));
+    var fx = spearThrow.from.x + (spearThrow.to.x - spearThrow.from.x) * u;
+    var fz = spearThrow.from.z + (spearThrow.to.z - spearThrow.from.z) * u;
+    var fy = spearThrow.from.y + (spearThrow.to.y - spearThrow.from.y) * u + Math.sin(u * Math.PI) * 0.55;
+    var dx = spearThrow.to.x - spearThrow.from.x, dz = spearThrow.to.z - spearThrow.from.z;
+    spearMesh.position.set(fx, fy, fz);
+    spearMesh.rotation.set(-Math.sin(u * Math.PI) * 0.35, Math.atan2(dx, dz), 0);
+    if (u >= 1) { spearThrow.active = false; spearMesh.visible = false; }
+  }
+  function resolveSpearHit() {
+    if (!battle.active || rt.phase !== 'fight') return;
+    hitFoe(playerAtk() + D.spear.throwAdd, D.spear.throwKb, { heavy: true, axe: false, unerring: true, stagger: foeDef().stagger, spear: true });
+    // 던지면 무조건 부러진다 — 회수 없음. 손질해 다시 만든다.
+    var br = C.breakSpear(state);
+    if (br.ok) {
+      rtToast('🗡️ 돌창이 부러졌다 — 회수할 수 없다. 손질해 다시 만들자', 'hit', 1800);
+      burstFx(dustFx, player.x + Math.sin(player.yaw) * 1.2, 0.8, player.z + Math.cos(player.yaw) * 1.2, 8, 1.6, 0.8);
+      renderHud(); saveState();
+    }
   }
   function startRoll(dirX, dirZ) {
     var tn = evadeTune(), tr = state.tribe || 'human';
@@ -4920,6 +5354,7 @@
     if (!battle.active || !battle.b || foe.state === 'dead' || foe.state === 'flee') return;
     opts = opts || {};
     var b = battle.b;
+    if (opts.land === 'giant') opts.stagger = Math.max(opts.stagger || 0, 1.0);
     if (!opts.unerring) {
       var ev = C.evadeChanceFor ? C.evadeChanceFor(b) : 0;
       if (ev > 0 && Math.random() < ev) {
@@ -4930,6 +5365,11 @@
     }
     // v11: 소인 급소(치명타) — 회피 직후·휘청/빈틈 반격이면 피해가 커지고 황금 스파크·멈춤·날카로운 소리·급소! 배지
     var crit = false, baseDmg = dmg;
+    // v13: 유인 기습 첫 일격 · 착지 스킬(소인=급소 / 평인=묵직한 연계)
+    if (rt.ambush) { rt.ambush = false; dmg = Math.max(1, Math.round(dmg * 1.5)); floatingText(new THREE.Vector3(foe.x, 1.0, foe.z), '기습!'); }
+    if (opts.land === 'dwarf' && !dwarfCritReady()) { crit = true; dmg = Math.max(1, Math.round(dmg * CRIT_MUL)); rt.critT = 0; }
+    else if (opts.land === 'human') { dmg += 2; rt.cdS1 = Math.min(rt.cdS1, 1.2); rt.cdS2 = Math.min(rt.cdS2, 1.0); }
+    if (opts.land) rt.landLast = { tribe: opts.land, t: performance.now() };
     if (dwarfCritReady()) { crit = true; dmg = Math.max(1, Math.round(dmg * CRIT_MUL)); rt.critT = 0; }
     b.enemy.hp = Math.max(0, b.enemy.hp - dmg);
     foe.hitFlash = 1;
@@ -4996,7 +5436,8 @@
       if (skh.quake) { rt.shock = 0.42; rt.shake = Math.max(rt.shake, 0.5); }
       return;
     }
-    hitFoe(playerAtk() + skh.add, skh.kb, { heavy: true, axe: true, stagger: foeDef().stagger * 0.9, unerring: true, skill: skh });
+    hitFoe(playerAtk() + skh.add, skh.kb, { heavy: true, axe: true, stagger: foeDef().stagger * 0.9, unerring: true, skill: skh, land: rt.landBuff });
+    rt.landBuff = null;
   }
   function hurtPlayer(out, blocked) {
     if (!battle.active || !battle.b) return;
@@ -5335,6 +5776,8 @@
     rt.atkCd = Math.max(0, rt.atkCd - dt);
     rt.lock = Math.max(0, rt.lock - dt);
     rt.invuln = Math.max(0, rt.invuln - dt);
+    // v13: 착지 스킬 창 — 구르기가 끝난 직후 0.22초 동안만 열린다
+    if (rt.landT > 0) { rt.landT = Math.max(0, rt.landT - dt); if (rt.landT === 0) rt.landBuff = null; }
     rt.cdFlee = Math.max(0, rt.cdFlee - dt);
     rt.hurt = Math.max(0, rt.hurt - dt * 2.2);
     var wasS1 = rt.cdS1, wasS2 = rt.cdS2;
@@ -5373,12 +5816,15 @@
       var a = rt.action; a.t += dt;
       if (a.type === 'attack' && !a.hit && a.t >= a.hitAt) { a.hit = true; spawnSlash('basic'); sfxPlay('swing'); doBasicHit(); }
       if (a.type === 'heavy' && !a.hit && a.t >= a.hitAt) { a.hit = true; spawnSlash('heavy'); doHeavyHit(); }
+      if (a.type === 'throw') { updateSpearThrow(a.t); if (!a.hit && a.t >= a.hitAt) { a.hit = true; resolveSpearHit(); } }
       if (a.type === 'roll' && a.t >= a.dur && rt.action === a) {
         rt.action = null;
+        rt.landT = 0.22; rt.landBuff = null;   // v13 B1: 착지 스킬 창 열기
         // v9: 평인 두 번 구르기 — 1회차 직후 아직 한 칸 남아 있으면 짧은 연계 타이밍을 연다
         if ((state.tribe || 'human') === 'human' && rt.rollCharges >= 1) { rt.chainT = 0.55; rt.chainArmed = true; }
       }
-      if (rt.action === a && a.t >= a.dur && rt.dashT <= 0 && rt.rollT <= 0) rt.action = null;
+      if (a.type === 'throw' && a.t >= a.dur && rt.action === a) { rt.action = null; }
+      if (rt.action === a && a.t >= a.dur && rt.dashT <= 0 && rt.rollT <= 0) { rt.action = null; rt.landBuff = null; }
     }
     // 돌진 중 적과 부딪히면 타격 — v11: 종족마다 돌진 결이 다르다(거인 어깨 돌진=밀어내기·휘청 / 소인 낮은 기습 / 평인 정석)
     if (rt.dashT > 0 && !rt.dashHit && rt.phase === 'fight') {
@@ -5390,7 +5836,8 @@
         var stg = 0;
         if (skdNow.staggerOnHit) stg = (foe.state === 'dead' || foe.state === 'stagger') ? 0 : skdNow.staggerOnHit;
         else stg = (foe.state === 'windup' || foe.state === 'chase') ? 0.6 : 0;
-        hitFoe(playerAtk() + skdNow.add, skdNow.kb, { dash: true, axe: true, stagger: stg, unerring: true, skill: skdNow });
+        hitFoe(playerAtk() + skdNow.add, skdNow.kb, { dash: true, axe: true, stagger: stg, unerring: true, skill: skdNow, land: rt.landBuff });
+        rt.landBuff = null;
         rt.dashT = Math.min(rt.dashT, 0.06);
       }
     }
@@ -5479,12 +5926,18 @@
     }
   }
 
-  function startHunt(enemy) {
+  function startHunt(enemy, bait) {
     if (battle.active || gatherState) return;
     // v1: 탈진 상태에서 사냥을 누르면 전투 대신 몬스터 조우(죽은 척) 화면
     if (state.crawling) { closeAllModals(); openEncounter(); return; }
-    // v3: 「토끼 학살자」 호칭으로 깊은 숲길이 열리면 사냥터를 고른다
-    if (!enemy && C.boarUnlocked(state)) { closeAllModals(); openHuntModal(); return; }
+    // v3: 「토끼 학살자」 호칭으로 깊은 숲길이 열리면 사냥터를 고른다 · v13: 유인 미끼 선택도 여기서
+    if (!enemy) { closeAllModals(); openHuntModal(); return; }
+    var ambush = false;
+    if (bait) {
+      var bu = C.useBait(state);
+      if (!bu.ok) { closeAllModals(); toast('🧈 지방이 없다 — 육포를 말리면 지방이 나온다', 2400); return; }
+      ambush = true;
+    }
     closeAllModals();
     huntReturn = { x: player.x, z: player.z, yaw: player.yaw, camYaw: camYaw };   // v9: 전투가 끝나면 이 자리(모닥불 거점)로 돌아온다
     enterHuntField();
@@ -5503,10 +5956,19 @@
     rt.slashT = 0; rt.shock = 0; rt.autoHold = 0; rt.lastDrag = -99;
     rt.slashKind = 'basic'; rt.slashDur = 0.2; rt.slashCount = 0; rt.rollCount = 0;
     rt.critT = 0; rt.critHitT = 0; rt.lastHit = null; rt.dashSpeed = 0;
+    rt.landT = 0; rt.landBuff = null; rt.ambush = false;
+    spearThrow.active = false; spearMesh.visible = false;
     showCritBadge('hide');
     slashGroup.visible = false; foeLine.visible = false;
     spawnFoe(battle.b.kind);
     showFoe(true, battle.b.kind);
+    if (ambush) {
+      rt.ambush = true;
+      foeStagger(1.6);
+      var E0 = C.enemyData(battle.b.kind);
+      rtToast('🧈 지방 냄새에 이끌려 ' + E0.name + '이(가) 다가온다 — 첫 일격을 기습으로 넣자!', 'good', 2000);
+      saveState(); renderHud();
+    }
     applyEvadeUI();
     var rb = document.getElementById('rt-battle'); if (rb) rb.hidden = false;
     var rr = document.getElementById('rt-result'); if (rr) rr.hidden = true;
@@ -5570,6 +6032,7 @@
     rt.cdS1 = rt.cdS2 = rt.cdRoll = rt.cdFlee = 0; rt.shake = 0; rt.hurt = 0;
     rt.hitstop = 0; rt.rollBuf = 0; rt.chainT = 0; rt.chainArmed = false; rt.slashT = 0; rt.shock = 0;
     rt.critT = 0; rt.critHitT = 0; rt.lastHit = null; showCritBadge('hide');
+    rt.landT = 0; rt.landBuff = null; rt.ambush = false; spearThrow.active = false; spearMesh.visible = false;
     slashGroup.visible = false; foeLine.visible = false; shieldMesh.visible = false;
     shockRing.visible = false; auraRing.visible = false; chainRing.visible = false; counterRing.visible = false;
     var rb = document.getElementById('rt-battle'); if (rb) rb.hidden = true;
@@ -5934,6 +6397,16 @@
     var wdx = -1.72 - player.x, wdz = 1.5 - player.z;
     var db = Math.sqrt(wdx * wdx + wdz * wdz);
     if (db <= 2.4 && db < bestD) { bestD = db; best = { kind: 'bench', label: '제작', ico: '🔨' }; }
+    // v13: 부족민 — 가까이 가면 몸짓으로 교감한다(말 없음)
+    if (tribesman.g && state.tribesman) {
+      var tbx = tribesman.x - player.x, tbz = tribesman.z - player.z, dtb = Math.sqrt(tbx * tbx + tbz * tbz);
+      if (dtb <= D.tribesman.nearR && (dtb <= 2.2 || dtb < bestD)) {
+        var stT = state.tribesman.joined ? 3 : (state.tribesman.step || 0);
+        var lbl = stT === 0 ? '다가가기' : (stT === 1 ? '손바닥 보이기' : (stT === 2 ? '고기 건네기' : '고개 끄덕임'));
+        var ibc = stT === 2 ? '🥩' : (stT === 1 ? '✋' : '🧍');
+        bestD = dtb; best = { kind: 'tribesman', label: lbl, ico: ibc };
+      }
+    }
     return best;
   }
 
@@ -5945,6 +6418,17 @@
     else if (c.kind === 'bench') openCraft();
     else if (c.kind === 'outpost' || c.kind === 'fireTravel') campTravel();
     else if (c.kind === 'outpostFire') { if (C.outpostBuilt(state)) openFireModal(); }
+    else if (c.kind === 'tribesman') {
+      var stJ = state.tribesman || { step: 0, joined: false };
+      var actT = stJ.joined ? 'nod' : (stJ.step === 1 ? 'palm' : (stJ.step === 2 ? 'meat' : 'crouch'));
+      if (actT === 'crouch') { toast('🧍 ' + C.tribesmanOf(state).name + ' 부족민이 경계하며 몸을 웅크린다 — 웅크리기 버튼으로 천천히 다가가 보자', 2800); return; }
+      var rg = C.tribesmanGreet(state, actT);
+      if (!rg.ok) { toast(rg.reason === 'no-meat' ? '🥩 고기가 없다 — 들토끼를 사냥해 고기를 마련하자' : '🧍 아직 경계를 풀지 않았다', 2200); return; }
+      if (rg.joined && rg.act === 'meat') {
+        showTitleBanner(C.tribesmanOf(state).name + '과 합류했다', '모닥불 곁에 사람이 하나 늘었다', '부족민 합류');
+      } else toast('🧍 ' + rg.text, 2800);
+      saveState(); renderHud();
+    }
   }
 
   var touchCtlEl = document.getElementById('touch-ctl');
@@ -6228,6 +6712,9 @@
   // v3: 사냥터 고르기 · 거점 이동 표지
   $('#hunt-rabbit').addEventListener('click', function () { closeModal('#modal-hunt'); startHunt('rabbit'); });
   $('#hunt-boar').addEventListener('click', function () { if (!C.boarUnlocked(state)) return; closeModal('#modal-hunt'); startHunt('boar'); });
+  // v13: 지방 미끼로 유인
+  $('#hunt-rabbit-bait').addEventListener('click', function () { if ((state.res.fat || 0) < 1) return; closeModal('#modal-hunt'); startHunt('rabbit', true); });
+  $('#hunt-boar-bait').addEventListener('click', function () { if (!C.boarUnlocked(state) || (state.res.fat || 0) < 1) return; closeModal('#modal-hunt'); startHunt('boar', true); });
   var campTagEl = document.getElementById('camp-tag');
   if (campTagEl) campTagEl.addEventListener('click', function () { campTravel(); });
   // v3: 종족 의복 · 확장 가방 · 전진 거점 제작
@@ -6238,6 +6725,9 @@
   $('#btn-hunt').addEventListener('click', function () { startHunt(); });
   $('#btn-craft-now').addEventListener('click', doCraft);
   $('#btn-repair-now').addEventListener('click', doRepair);
+  $('#btn-spear-now').addEventListener('click', doSpear);
+  $('#btn-polished-now').addEventListener('click', doPolished);
+  $('#btn-grind-now').addEventListener('click', doGrind);
   $('#btn-dry-now').addEventListener('click', doDrywood);
   $('#btn-resin-now').addEventListener('click', doResin);
   $('#btn-add-wood').addEventListener('click', function () { doAddWood(); });
@@ -6260,8 +6750,21 @@
   $('#btn-jerky-fire').addEventListener('click', doJerky);
   $('#btn-jerky-now').addEventListener('click', doJerky);
   $('#btn-rest').addEventListener('click', doRest);
-  // v8: 실시간 전투 조작 버튼 (3D 본선) — 공격·강타·돌진·방어(홀드/토글)·구르기·먹기·도망
-  $('#rt-attack').addEventListener('click', function () { tryBasicAttack(); });
+  // v8: 실시간 전투 조작 버튼 (3D 본선) — 공격·강타·돌진·방어(홀드/토글)·구르기·먹기·도망 · v13: 공격 길게 누르기 = 돌창 던지기
+  (function () {
+    var atk = $('#rt-attack'), holdAt = 0, sawPtr = false;
+    atk.addEventListener('pointerdown', function () { sawPtr = true; holdAt = performance.now(); });
+    atk.addEventListener('pointerup', function (e) {
+      if (!holdAt) return; var held = performance.now() - holdAt; holdAt = 0;
+      if (held >= 350 && battle.active && rt.phase === 'fight') {
+        if (state.spear === 'ready') { if (tryThrow()) { e.preventDefault(); return; } }
+        else rtToast('🗡️ 돌창이 없다 — 제작 → 무기·도구에서 돌창을 만들자', '', 1400);
+      }
+      tryBasicAttack();
+    });
+    atk.addEventListener('pointercancel', function () { holdAt = 0; });
+    atk.addEventListener('click', function () { if (!sawPtr) tryBasicAttack(); sawPtr = false; });
+  })();
   $('#rt-skill1').addEventListener('click', function () { tryHeavy(); });
   $('#rt-skill2').addEventListener('click', function () { tryDash(); });
   $('#rt-roll').addEventListener('click', function () { tryRoll(); });
@@ -6306,6 +6809,9 @@
     store.remove('tp.mission.woodGiven'); woodGiven = false;
     lastSaved = {};
     state = C.newState();
+    // v13: 부족민·첫 제작·온기 자세 초기화
+    tribesman.climate = null; tribesman.x = TRIBESMAN_WAIT.x; tribesman.z = TRIBESMAN_WAIT.z; tribesman.approachT = 0;
+    warmT = 0; warmPoseAmt = 0; firstCraft.t = 0; firstCraft.kind = null; firstCraft.label = '';
     applyTribeBody();
     try { applyClimateVisuals(true); } catch (e) {}
     gatherState = null; $('#gather').hidden = true;
@@ -6429,7 +6935,7 @@
   // v11: 계절이 바뀔 때 한 줄 안내(숫자 없음)
   function seasonToastText() {
     var sea = C.seasonOf(state), cid = state.climate || 'meadow';
-    var m = { spring: '봄이 왔다', summer: '여름이 왔다', autumn: '가을이 왔다', winter: '겨울이 왔다' };
+    var m = { spring: '봄이 왔다', summer: '여름이 왔다', autumn: '가을이 왔다', winter: '겨울이 온다 — 보관함에 장작과 육포를 채워 두자' };
     if (cid === 'meadow') return sea.icon + ' ' + (m[sea.id] || sea.name);
     if (cid === 'wetland') return sea.id === 'rainy' ? '🌧️ 우기가 시작됐다 — 폭우와 불어난 물, 불씨를 돌봐 주자' : '🌤️ 건기가 시작됐다 — 물이 빠져 채집·탐험에 좋다';
     if (cid === 'desert') return sea.id === 'heat' ? '🔥 혹서기가 시작됐다 — 낮 폭염, 물 관리가 중요하다' : '🌤️ 선선한 계절이 왔다 — 낮 더위가 한풀 꺾였다';
@@ -6445,6 +6951,8 @@
     var camDt = Math.min(0.4, Math.max(0.001, rawDt));
     lastT = now;
     var t = now / 1000;
+    // v13 A3: 첫 제작 '발명' 연출 — 잠깐 1.2초만 게임 시간이 느려진다(카메라·로직은 그대로)
+    if (firstCraft.t > 0) { firstCraft.t = Math.max(0, firstCraft.t - rawDt); dt *= 0.32; }
     // v8: 지도 줌 보간(부드럽게)
     zoomCur += (zoomTarget - zoomCur) * (1 - Math.exp(-camDt * 7));
     // v8: 조감 줌아웃에서는 먼 기슭 콘 실루엣을 서서히 감춘다(먼 지면·안개가 지평선을 잇는다)
@@ -6460,10 +6968,15 @@
       if (r.out) onFireOut();
     }
     var seasonBefore = state.season;
+    var weatherBefore = state.weather;
     if (C.tickWeather(state, dt)) {
       saveState();
       if (state.season !== seasonBefore) toast(seasonToastText(), 2800);
       else toast(C.weatherOf(state).label + ' — ' + weatherHint(), 2200);
+      // v13 A2: 비·눈보라로 바뀔 때 번짝임 → 1~2초 뒤 천둥 (소리의 속도)
+      if (state.weather === 'rain' && weatherBefore !== 'rain' && (state.climate || 'meadow') !== 'desert' && state.opened) {
+        flashScreen(); amb.flashCount++; amb.thunderIn = 0.9 + Math.random() * 1.0;
+      }
     }
     var seaKeyNow = (state.climate || 'meadow') + ':' + (state.season || 'spring');
     if (seaKeyNow !== lastSeaKey) { lastSeaKey = seaKeyNow; applyVisualProfile(true); renderHud(); }
@@ -6520,13 +7033,28 @@
     coalsMat.color.setHex(k > 0.05 ? 0xff6a1f : 0x5a2a16);
     if (fireBurst > 0) fireBurst = Math.max(0, fireBurst - dt * 1.6);
 
+    // v13: 젖음 — 비·눈보라에 불 온기 밖이면 젖고, 불 곁에서만 마른다. 그리고 온기 안에 3초 서 있으면 손을 모은다
+    var srForWet = safeRadius();
+    var dfw = Math.sqrt((player.x - FIRE_POS.x) * (player.x - FIRE_POS.x) + (player.z - FIRE_POS.z) * (player.z - FIRE_POS.z));
+    if (!rtPaused) C.wetTick(state, dt, dfw <= srForWet);
+    var nearWarm = state.opened && k > 0.1 && dfw <= srForWet + 0.15 && player.moveAmt < 0.05 && !battle.active && !gatherState && !state.crawling;
+    warmT = nearWarm ? (warmT + dt) : Math.max(0, warmT - dt * 2);
+    warmPoseAmt += ((warmT >= 3 ? 1 : 0) - warmPoseAmt) * (1 - Math.exp(-dt * 4));
+    // v13 A1: 온기 반경 디스크 — safeRing 과 같은 반경으로 지면에 번지는 따뜻한 빛
+    var srNow = safeRadius();
+    warmDisc.visible = state.opened && k > 0.01;
+    if (warmDisc.visible) {
+      var wR = srNow * 1.1;
+      warmDisc.scale.set(wR, wR, 1);
+      warmDisc.material.opacity = (0.10 + 0.16 * k) * (0.5 + 0.5 * lookFireK) * (1 + 0.04 * Math.sin(t * 5.3));
+    }
+    warmInfo.radius = srNow; warmInfo.discR = srNow * 1.1; warmInfo.opacity = warmDisc.visible ? warmDisc.material.opacity : 0; warmInfo.pose = warmPoseAmt;
     // 환경광: 날씨(낮·해 질 녘·밤·비)와 불씨 세기에 따라 달라진다 (v4: 날씨별 조명 보간)
     // v8: 낮이 더 밝고 선명하게 — 불씨가 어느 정도만 유지되면 env 가 금방 1 에 닿는다(꺼지면 0.56)
     var env = state.opened ? (0.56 + 0.44 * Math.min(1, k * 1.7)) : 0.80;
     applyLook(dt, env);
 
     // v9: 불빛 평화 구역 경계 링 — 불이 타오를 때만 따뜻한 원으로 보이고, 약해질수록 원이 줄어든다
-    var srNow = safeRadius();
     safeRing.visible = state.opened && k > 0.02 && srNow > 0.3;
     if (safeRing.visible) {
       safeRing.position.set(FIRE_POS.x, 0.028, FIRE_POS.z);
@@ -6535,6 +7063,9 @@
     }
     // v9: 불이 약해지거나 꺼지면 들쉐부터 사냥터를 빠져나와 슬쓸 다가온다 (기본 전장 부대 연출)
     if (!rtPaused) updateCritters(dt, t);
+    // v13: 부족민·밤 눈빛·앰비언트 소리
+    if (!rtPaused) { updateTribesman(dt, t); updateNightEyes(t); }
+    updateAmbient(dt);
 
     // 불티 · 연기 (v5: 모닥불 위로 피어오르는 연기 추가)
     updateParticleSet(fireSparks, tmpV.set(FIRE_POS.x, 0.35, FIRE_POS.z), 1.7, t, dt, k, 0.55);
@@ -6630,6 +7161,15 @@
       charRig.torso.rotation.y = swing * 0.10 * mv;
       charRig.torso.rotation.x = 0.04 * mv + 0.05 * rk * mv;
       charRig.head.rotation.x = -0.05 * rk * mv;
+      // v13 A1: 불 곁에 3초 서 있으면 손을 모으고 몸을 녹인다
+      if (warmPoseAmt > 0.02 && !battle.active && !gn) {
+        var wa = warmPoseAmt;
+        charRig.armL.rotation.x = charRig.armL.rotation.x * (1 - wa) + (-0.72) * wa;
+        charRig.armR.rotation.x = charRig.armR.rotation.x * (1 - wa) + (-0.72) * wa;
+        charRig.elbowL.rotation.x = charRig.elbowL.rotation.x * (1 - wa) + (-1.45) * wa;
+        charRig.elbowR.rotation.x = charRig.elbowR.rotation.x * (1 - wa) + (-1.45) * wa;
+        charRig.torso.rotation.x += 0.08 * wa;
+      }
       // v9: 실시간 전투 동작 — 구르기(중심축 공중제비)·공격(사선 베기)·강타(내려찍기)·돌진·방어·먹기
       if (battle.active) {
         var ra = rt.action;
@@ -7009,7 +7549,7 @@
         toast: toastEl ? toastEl.textContent : '', resultShown: !!(resEl && !resEl.hidden)
       };
     },
-    rt: { attack: tryBasicAttack, heavy: tryHeavy, dash: tryDash, roll: tryRoll, guard: setGuard, flee: doFlee, eat: doBattleEat, clearCds: function () { rt.cdS1 = 0; rt.cdS2 = 0; rt.cdRoll = 0; rt.cdFlee = 0; updateRtPads(); } },
+    rt: { attack: tryBasicAttack, heavy: tryHeavy, dash: tryDash, roll: tryRoll, guard: setGuard, flee: doFlee, eat: doBattleEat, throwSpear: tryThrow, clearCds: function () { rt.cdS1 = 0; rt.cdS2 = 0; rt.cdRoll = 0; rt.cdFlee = 0; updateRtPads(); } },
     setRtPaused: function (on) { rtPaused = !!on; return rtPaused; },
     syncFx: function () { updateFxVisuals(performance.now() / 1000); return true; },
     // v9: 검수용 — 전투 카메라를 측면 3/4 구도로 즉시 정렬(실제 게임에서는 updateRtBattle 이 서서히 맞춘다)
@@ -7241,6 +7781,36 @@
       var step = 1 / 30, n = Math.max(1, Math.round((sec || step) / step));
       for (var i = 0; i < n; i++) updateCritters(step, performance.now() / 1000 + i * step);
       return true;
-    }
+    },
+    // v13 (검수용 — 읽기 전용 + 헬퍼): 온기 반경 · 앰비언트 · 밤 눈빛 · 첫 제작 · 부족민 · 돌창 · 착지 스킬 · 젖음 · 겨울
+    v13: function () {
+      var fdx = player.x - FIRE_POS.x, fdz = player.z - FIRE_POS.z, fdist = Math.round(Math.sqrt(fdx * fdx + fdz * fdz) * 100) / 100;
+      var tb = C.tribesmanOf(state), ts = state.tribesman || { step: 0, joined: false };
+      var es = C.seasonOf(state), wetS = C.wetStage(state);
+      var bannerEl = document.getElementById('title-banner');
+      return {
+        warm: { radius: Math.round(warmInfo.radius * 100) / 100, discR: Math.round(warmInfo.discR * 100) / 100, opacity: Math.round(warmInfo.opacity * 100) / 100, safeRing: Math.round(safeRadius() * 100) / 100, pose: Math.round(warmPoseAmt * 100) / 100, playerFireDist: fdist, discVisible: warmDisc.visible, fireLightI: Math.round(fireLight.intensity) },
+        ambient: { built: amb.built, muted: sfx.muted, ctx: sfx.ctx ? sfx.ctx.state : null, gains: { wind: Math.round(amb.gains.wind * 1000) / 1000, rain: Math.round(amb.gains.rain * 1000) / 1000, thunder: Math.round(amb.gains.thunder * 1000) / 1000, fireCrackle: Math.round(amb.gains.fireCrackle * 1000) / 1000 }, tgt: amb.tgt, thunderIn: Math.round(amb.thunderIn * 100) / 100, thunderCount: amb.thunderCount, flashCount: amb.flashCount, layers: { wind: !!amb.layers.wind, rain: !!amb.layers.rain, fireCrackle: !!amb.layers.fireCrackle } },
+        nightEyes: { count: nightEyes.count, visible: nightEyes.visible, pairs: nightEyes.pairs.filter(function (p) { return p.g.visible; }).length, opacities: nightEyes.pairs.map(function (p) { return Math.round(p.mats[0].opacity * 100) / 100; }) },
+        look: { hemiI: Math.round(hemi.intensity * 100) / 100, keyI: Math.round(moon.intensity * 100) / 100, fogNear: Math.round(scene.fog.near * 10) / 10, fogFar: Math.round(scene.fog.far * 10) / 10, exp: Math.round(renderer.toneMappingExposure * 100) / 100, night: state.weather === 'night' },
+        firstCraft: { flags: Object.keys(state.firstCraft || {}), scene: { kind: firstCraft.kind, t: Math.round(firstCraft.t * 100) / 100, label: firstCraft.label }, bannerShown: !!(bannerEl && bannerEl.classList.contains('show')), bannerWord: document.getElementById('title-banner-word').textContent, bannerSmall: bannerEl ? bannerEl.querySelector('.tb-small').textContent : '' },
+        tribesman: { name: tb.name, build: tb.build, line: tb.line, climate: state.climate, step: ts.joined ? 3 : (ts.step || 0), joined: !!ts.joined, exists: !!tribesman.g, visible: !!(tribesman.g && tribesman.g.visible), x: Math.round(tribesman.x * 100) / 100, z: Math.round(tribesman.z * 100) / 100, dist: Math.round(tribesmanDist() * 100) / 100, shelter: !!tribesman.shelter, shelterVisible: !!(tribesman.shelter && tribesman.shelter.visible), near: curNear ? curNear.kind + ':' + curNear.label : null, colors: tribesman.colors || null },
+        spear: { state: state.spear, word: C.spearWord(state), usable: state.spear === 'ready', throwing: !!(rt.action && rt.action.type === 'throw'), meshVisible: spearMesh.visible },
+        polished: { owned: !!state.polishedAxe, axeMax: C.axeMax(state), word: C.weaponWord(state), grindstone: !!state.grindstone },
+        land: { window: Math.round(rt.landT * 100) / 100, buff: rt.landBuff, tribe: state.tribe || 'human', count: rt.landCount, last: rt.landLast },
+        ambush: { active: rt.ambush, fat: state.res.fat || 0 },
+        wet: { value: Math.round((state.wet || 0) * 100) / 100, stage: wetS.key, word: wetS.word, staminaMul: Math.round(C.wetStaminaMul(state) * 100) / 100, badge: !document.getElementById('badge-wet').hidden },
+        winter: { active: C.isWinter(state), season: es.id, seasonName: es.name, note: D.winter.note, stashable: D.stashable.slice() },
+        nextStep: document.getElementById('next-step-text').textContent
+      };
+    },
+    // v13 검수용: 부족민에게 다가가 몸짓 교감을 바로 진행한다(crouch/palm/meat/nod)
+    tribeAct: function (act) { return C.tribesmanGreet(state, act); },
+    tribeStep: function (sec) {
+      var step = 1 / 30, n = Math.max(1, Math.round((sec || step) / step));
+      for (var i = 0; i < n; i++) updateTribesman(step, performance.now() / 1000 + i * step);
+      return true;
+    },
+    doSpear: doSpear, doPolished: doPolished, doGrind: doGrind, doCraft: doCraft
   };
 })();

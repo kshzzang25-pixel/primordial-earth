@@ -90,6 +90,32 @@
     outpost: { name: '전진 거점', icon: '⛺', cost: { wood: 8, stone: 6, fiber: 4 }, line: '깊은 숲길 입구에 불씨와 보관함을 마련한다' },
     travel: { baseSec: 12 },
 
+    // ── v13: 투창(돌창) · 간석기 도끼 · 지방 · 젖음 · 겨울 저장 · 부족민 ──
+    // 돌창: 한 자루만 소지, 던지면 부러진다(회수 없음) → 손질해 다시 만든다(제작 탭).
+    spear: { id: 'stone_spear', name: '돌창', icon: '🗡️', cost: { wood: 2, stone: 2 }, repair: { stone: 1, wood: 1 }, throwAdd: 3, throwKb: 1.9,
+      effect: '길게 눌러 던진다 — 명중하면 크게 휘청 · 던지면 부러진다(회수 없음)' },
+    // 간석기 도끼: 뗀석기(돌도끼)를 갈아 다듬는다 — 더 단단해 오래가고 채집이 조금 더 빠르다.
+    polishedAxe: { id: 'polished_axe', name: '간석기 도끼', icon: '🪓', cost: { stone: 3, fiber: 1 }, durMax: 20, gatherSpeed: 2.6,
+      effect: '돌도끼를 갈아 다듬는다 — 더 매끈하고 단단해 오래간다' },
+    // 지방: 육포를 말릴 때 나오는 자투리 — 유인 미끼 1조각.
+    fat: { name: '지방', icon: '🧈', bait: '유인 미끼 1조각' },
+    // 갈돌(신석기 거점 도구): 육포를 말릴 때 기름기를 짜내 지방이 두 조각 나온다 → 미끼가 넉넉해진다.
+    grindstone: { name: '갈돌', icon: '🪨', cost: { stone: 3, wood: 2 }, effect: '육포를 말릴 때 지방이 두 조각 나온다' },
+    // v13: 젖음(비·눈보라에 불 온기 밖 → 젖는다, 불 곁에서만 마른다). 숫자 없이 말 한 줄로만.
+    wet: { riseSec: 22, drySec: 9, words: { wet: '젖었다', heavy: '몸이 무겁다', shiver: '젖어 떨린다' } },
+    // v13: 겨울 저장 — 겨울에는 채집 수확과 리스폰이 줄어든다. 보관함은 겨울 창고.
+    winter: { respawnMult: 1.6, yieldMult: 0.5, note: '겨울이 온다 — 보관함에 장작과 육포를 채워 두자' },
+    // v13: 부족민 비언어 교감 합류 — 4대 기후별 부족(이름·체형·복식 색).
+    tribesman: {
+      nearR: 2.6, approachSec: 0.7, steps: ['경계', '눈맞춤', '손 내밀기', '합류'],
+      tribes: {
+        meadow:  { id: 'florin', name: '플로인족', build: 'dwarf',  scale: 0.86, tunic: 0x8a7a4a, pants: 0x5f543a, accent: 0x6f8a3c, shelter: 'grass',  line: '작은 체구의 초원 부족 — 풀밭에 돔막을 엮어 산다' },
+        wetland: { id: 'nevas',  name: '네바스족', build: 'giant',  scale: 1.14, tunic: 0x3e5a46, pants: 0x32453a, accent: 0x5f8f6a, shelter: 'reed',   line: '큰 체구의 습지 부족 — 갈대막을 드리워 산다' },
+        desert:  { id: 'arid',   name: '아리드족', build: 'human',  scale: 1.0,  tunic: 0xb69a72, pants: 0x7d6548, accent: 0xd8c49a, shelter: 'hide',   line: '사막의 유랑 부족 — 가죽 천막을 친다' },
+        snow:    { id: 'klobi',  name: '클로비족', build: 'human',  scale: 1.0,  tunic: 0x8e97a4, pants: 0x4a5361, accent: 0xdde6f0, shelter: 'snow',   line: '설원의 부족 — 털가죽을 두른다' }
+      }
+    },
+
     // v3: 호칭 구간 (GDD §4.14 — 숫자 대신 말로만) — 처치 수는 저장소 키에만 있고 화면에는 호칭 단어만 보인다
     titles: {
       levels: [
@@ -103,9 +129,9 @@
     // GDD §11.1: 채집 자원 초기 상한 각 50 (나무·돌·섬유)
     // v1 생존: 열매·물·육포 추가 (2026-12-25 마스터 — 육포·과일·물 = 회복 포션)
     // v2 (2026-12-25 마스터): 나무 → 잔가지, 마른 장작·송진 장작 추가 (현실 명칭 3단계 장작)
-    caps: { wood: 50, stone: 50, fiber: 50, meat: 50, hide: 50, berry: 50, water: 50, jerky: 50, drywood: 30, resinwood: 30 },
-    resNames: { wood: '잔가지', stone: '돌', fiber: '섬유', meat: '고기', hide: '가죽', berry: '열매', water: '물', jerky: '육포', drywood: '마른 장작', resinwood: '송진 장작' },
-    resIcons: { wood: '🪵', stone: '🪨', fiber: '🌾', meat: '🥩', hide: '🟫', berry: '🍓', water: '💧', jerky: '🍖', drywood: '🪵', resinwood: '🔥' },
+    caps: { wood: 50, stone: 50, fiber: 50, meat: 50, hide: 50, berry: 50, water: 50, jerky: 50, drywood: 30, resinwood: 30, fat: 50 },
+    resNames: { wood: '잔가지', stone: '돌', fiber: '섬유', meat: '고기', hide: '가죽', berry: '열매', water: '물', jerky: '육포', drywood: '마른 장작', resinwood: '송진 장작', fat: '지방' },
+    resIcons: { wood: '🪵', stone: '🪨', fiber: '🌾', meat: '🥩', hide: '🟫', berry: '🍓', water: '💧', jerky: '🍖', drywood: '🪵', resinwood: '🔥', fat: '🧈' },
 
     // 채집 전용 품목만 나온다(맹수 가죽·고기 같은 전투 전리품은 채집에서 절대 나오지 않는다 — GDD §4.1)
     // 노드별 수확량·리스폰은 v0 초안(브리프: 탭 → 1.5~2.5초 게이지 → 획득, GDD: 30~60초 후 리스폰, +1~3).
@@ -237,10 +263,10 @@
     repair: { cost: { stone: 1, wood: 1 } },
 
     // v2: 가방 무게 — 가벼움 / 묵직함(채집 ×1.25) / 과적(채집 ×1.6)
-    weight: { wood: 1, stone: 2, fiber: 1, meat: 2, hide: 1, berry: 1, water: 1, jerky: 1, drywood: 2, resinwood: 2 },
+    weight: { wood: 1, stone: 2, fiber: 1, meat: 2, hide: 1, berry: 1, water: 1, jerky: 1, drywood: 2, resinwood: 2, fat: 1 },
     bag: { heavyAt: 20, overAt: 45, heavySlow: 1.25, overSlow: 1.6 },
-    // v2: 거점 보관함에 내려놓을 수 있는 재료 (먹거리·물은 보관하지 않는다)
-    stashable: ['wood', 'stone', 'fiber', 'meat', 'hide', 'drywood', 'resinwood'],
+    // v2: 거점 보관함에 내려놓을 수 있는 재료 · v13: 겨울 양식(육포·열매·물)도 보관함에 넣는다 — 보관함이 겨울 창고
+    stashable: ['wood', 'stone', 'fiber', 'meat', 'hide', 'drywood', 'resinwood', 'jerky', 'berry', 'water'],
 
     // v1: 꺼진 동안 채집하면 '새 불꽃'(불꽃석)을 찾는다 — 2회째 채집에는 반드시 발견
     flame: { name: '새 불꽃', icon: '🔥', chance: 0.5, guarantee: 2, max: 2 },
@@ -320,17 +346,26 @@
       tribe: 'tp.tribe', clothing: 'tp.clothing', bigBag: 'tp.gear.bigBag',
       killsBoar: 'tp.kills.boar', outpost: 'tp.outpost', camp: 'tp.camp',
       // v11: 시작 지역(기후) · 계절 · 계절 시계 · 지역별 토벌 수
-      climate: 'tp.climate', season: 'tp.season', seasonT: 'tp.seasonT', regionKills: 'tp.regionKills'
+      climate: 'tp.climate', season: 'tp.season', seasonT: 'tp.seasonT', regionKills: 'tp.regionKills',
+      // v13: 지방 · 돌창 · 간석기 도끼 · 젖음 · 첫 제작 연출 · 부족민
+      fat: 'tp.res.fat', spear: 'tp.gear.spear', polishedAxe: 'tp.gear.polishedAxe', grindstone: 'tp.gear.grindstone', wet: 'tp.wet',
+      firstCraft: 'tp.firstCraft', tribesman: 'tp.tribesman'
     }
   };
 
   function emptyStash() {
-    return { wood: 0, stone: 0, fiber: 0, meat: 0, hide: 0, drywood: 0, resinwood: 0 };
+    return { wood: 0, stone: 0, fiber: 0, meat: 0, hide: 0, drywood: 0, resinwood: 0, jerky: 0, berry: 0, water: 0 };
   }
 
   function newState() {
     return {
-      res: { wood: 0, stone: 0, fiber: 0, meat: 0, hide: 0, berry: 0, water: 0, jerky: 0, drywood: 0, resinwood: 0 },
+      res: { wood: 0, stone: 0, fiber: 0, meat: 0, hide: 0, berry: 0, water: 0, jerky: 0, drywood: 0, resinwood: 0, fat: 0 },
+      spear: 'none',        // v13: 'none' | 'ready' | 'broken' — 돌창은 한 자루만
+      polishedAxe: false,   // v13: 간석기 도끼(돌도끼를 갈아 다듬음)
+      grindstone: false,    // v13: 갈돌(육포 말릴 때 지방 2조각)
+      wet: 0,               // v13: 젖음 0~1
+      firstCraft: {},       // v13: 첫 제작 '발명' 연출을 한 번만 보이기 위한 기록
+      tribesman: { step: 0, joined: false },   // v13: 부족민 합류 여부 · 교감 단계(0경계→1눈맞춤→2손내밀기→3합류)
       stash: emptyStash(),
       axeEquipped: false,
       axeDura: DATA.durability.max,
@@ -701,26 +736,28 @@
 
   // ---------- v2: 무기 내구도 ----------
   function axeUsable(state) { return !!state.axeEquipped && (state.axeDura === undefined ? true : state.axeDura > 0); }
-  function durabilityWord(dura) {
+  function durabilityWord(dura, maxDur) {
     var d = DATA.durability;
+    var max = maxDur || d.max;
     if (dura === undefined) return d.worry;
     if (dura <= 0) return d.broken;
-    var ratio = dura / d.max;
+    var ratio = dura / max;
     if (ratio >= d.toughAt) return d.worry;
     if (ratio >= d.wornAt) return d.worn;
     return d.cracked;
   }
-  function axeWord(state) { return state.axeEquipped ? durabilityWord(state.axeDura) : '없음'; }
+  function axeMax(state) { return state.polishedAxe ? DATA.polishedAxe.durMax : DATA.durability.max; }
+  function axeWord(state) { return state.axeEquipped ? durabilityWord(state.axeDura, axeMax(state)) : '없음'; }
   function wearAxe(state, n) {
     if (!state.axeEquipped) return { worn: 0, broke: false, word: '없음' };
-    if (state.axeDura === undefined) state.axeDura = DATA.durability.max;
+    if (state.axeDura === undefined) state.axeDura = axeMax(state);
     var before = state.axeDura;
     state.axeDura = Math.max(0, state.axeDura - n);
-    return { worn: before - state.axeDura, broke: before > 0 && state.axeDura === 0, word: durabilityWord(state.axeDura) };
+    return { worn: before - state.axeDura, broke: before > 0 && state.axeDura === 0, word: durabilityWord(state.axeDura, axeMax(state)) };
   }
   function repairReason(state) {
     if (!state.axeEquipped) return 'no-axe';
-    if (state.axeDura >= DATA.durability.max) return 'fine';
+    if (state.axeDura >= axeMax(state)) return 'fine';
     if (available(state, 'stone') < DATA.repair.cost.stone || available(state, 'wood') < DATA.repair.cost.wood) return 'lack';
     return null;
   }
@@ -729,8 +766,134 @@
     var why = repairReason(state);
     if (why) return { ok: false, reason: why };
     payCost(state, DATA.repair.cost);
-    state.axeDura = DATA.durability.max;
-    return { ok: true, word: durabilityWord(state.axeDura) };
+    state.axeDura = axeMax(state);
+    return { ok: true, word: durabilityWord(state.axeDura, axeMax(state)) };
+  }
+
+  // ---------- v13: 돌창(투창) · 간석기 도끼 · 지방 ----------
+  function firstCraftMark(state, key) {
+    if (!state.firstCraft) state.firstCraft = {};
+    if (state.firstCraft[key]) return false;
+    state.firstCraft[key] = 1;
+    return true;
+  }
+  // 돌창은 한 자루만 — 없거나 부러졌을 때만 만든다/손질한다. 던지면 부러지고 회수는 없다.
+  function spearReason(state) {
+    if (state.spear === 'ready') return 'owned';
+    var cost = state.spear === 'broken' ? DATA.spear.repair : DATA.spear.cost;
+    if (!canAfford(state, cost)) return 'lack';
+    return null;
+  }
+  function canCraftSpear(state) { return spearReason(state) === null; }
+  function craftSpear(state) {
+    var why = spearReason(state);
+    if (why) return { ok: false, reason: why };
+    var wasBroken = state.spear === 'broken';
+    payCost(state, wasBroken ? DATA.spear.repair : DATA.spear.cost);
+    state.spear = 'ready';
+    var first = !wasBroken && firstCraftMark(state, 'spear');
+    return { ok: true, repaired: wasBroken, first: first, name: DATA.spear.name };
+  }
+  function breakSpear(state) {
+    if (state.spear !== 'ready') return { ok: false, reason: 'no-spear' };
+    state.spear = 'broken';
+    return { ok: true, name: DATA.spear.name };
+  }
+  function spearWord(state) { return state.spear === 'ready' ? DATA.spear.name : (state.spear === 'broken' ? '부러진 돌창' : '없음'); }
+  function polishedReason(state) {
+    if (!state.axeEquipped) return 'no-axe';
+    if (state.polishedAxe) return 'owned';
+    if (!canAfford(state, DATA.polishedAxe.cost)) return 'lack';
+    return null;
+  }
+  function canCraftPolished(state) { return polishedReason(state) === null; }
+  function craftPolished(state) {
+    var why = polishedReason(state);
+    if (why) return { ok: false, reason: why };
+    payCost(state, DATA.polishedAxe.cost);
+    state.polishedAxe = true;
+    state.axeDura = axeMax(state);
+    var first = firstCraftMark(state, 'polished');
+    return { ok: true, first: first, name: DATA.polishedAxe.name };
+  }
+  function grindReason(state) {
+    if (state.grindstone) return 'owned';
+    if (!canAfford(state, DATA.grindstone.cost)) return 'lack';
+    return null;
+  }
+  function canCraftGrind(state) { return grindReason(state) === null; }
+  function craftGrind(state) {
+    var why = grindReason(state);
+    if (why) return { ok: false, reason: why };
+    payCost(state, DATA.grindstone.cost);
+    state.grindstone = true;
+    return { ok: true, name: DATA.grindstone.name };
+  }
+  // 유인 미끼 — 지방 1조각. 사냥에서 짐승을 유인해 기습(첫 일격이 확실한 급소·휘청)한다.
+  function useBait(state) {
+    if ((state.res.fat || 0) < 1) return { ok: false, reason: 'none' };
+    state.res.fat -= 1;
+    return { ok: true, ambush: true };
+  }
+
+  // ---------- v13: 젖음·겨울 저장 ----------
+  // 불 온기 안(inWarm)에서는 마른다. 비·눈보라에 온기 밖이면 젖는다. 그 외에는 아주 천천히 마른다.
+  function wetTick(state, dtSec, inWarm) {
+    if (!(dtSec > 0)) return 0;
+    var prev = state.wet || 0;
+    var warm = !!(inWarm && state.opened && state.fire > 0);
+    if (warm) {
+      var dry = state.fuelGuard && state.fuelGuardSec > 0 ? 1.5 : 1;
+      state.wet = Math.max(0, prev - dtSec / DATA.wet.drySec * dry);
+    } else if (state.weather === 'rain') {
+      state.wet = Math.min(1, prev + dtSec / DATA.wet.riseSec);
+    } else {
+      state.wet = Math.max(0, prev - dtSec / (DATA.wet.riseSec * 2));
+    }
+    return state.wet - prev;
+  }
+  function wetStage(state) {
+    var w = state.wet || 0, W = DATA.wet.words;
+    if (w < 0.25) return { key: 'dry', word: '' };
+    if (w < 0.6) return { key: 'wet', word: W.wet };
+    if (w < 0.85) return { key: 'heavy', word: W.heavy };
+    return { key: 'shiver', word: W.shiver };
+  }
+  // 젖은 채 밤·해 질 녘·비를 맞으면 기운 회복이 더디다 (불씨에는 이중 페널티 없음)
+  function wetStaminaMul(state) {
+    var w = state.wet || 0;
+    if (w < 0.35) return 1;
+    var harsh = state.weather === 'night' || state.weather === 'dusk' || state.weather === 'rain';
+    return harsh ? 1 - 0.5 * Math.min(1, w) : 1 - 0.2 * Math.min(1, w);
+  }
+  function isWinter(state) { return seasonOf(state).id === 'winter'; }
+  function winterYield(y) { return Math.max(1, Math.round(y * DATA.winter.yieldMult)); }
+
+  // ---------- v13: 부족민 비언어 교감 합류 ----------
+  function tribesmanOf(state) {
+    var cid = (state && state.climate) || 'meadow';
+    return DATA.tribesman.tribes[cid] || DATA.tribesman.tribes.meadow;
+  }
+  // act: 'crouch'(웅크려 다가가기) → 'palm'(빈손 손바닥) → 'meat'(고기 건네기) → 합류
+  function tribesmanGreet(state, act) {
+    if (!state.tribesman) state.tribesman = { step: 0, joined: false };
+    var st = state.tribesman;
+    if (st.joined) return { ok: true, step: 3, joined: true, act: 'nod', text: '부족민이 고개를 끄덕이며 불을 가리킨다' };
+    if (act === 'crouch' && st.step === 0) {
+      st.step = 1;
+      return { ok: true, step: 1, joined: false, act: 'crouch', text: '…경계가 조금 풀렸다. 빈손을 보이며 손바닥을 펴 보이자' };
+    }
+    if (act === 'palm' && st.step === 1) {
+      st.step = 2;
+      return { ok: true, step: 2, joined: false, act: 'palm', text: '…조심스레 다가온다. 고기 냄새를 맡는다 — 고기를 건네자' };
+    }
+    if (act === 'meat' && st.step === 2) {
+      if ((state.res.meat || 0) < 1) return { ok: false, reason: 'no-meat', step: 2, joined: false };
+      state.res.meat -= 1;
+      st.step = 3; st.joined = true;
+      return { ok: true, step: 3, joined: true, act: 'meat', text: '고기를 받아 든다 — 부족민이 따라와 모닥불 곁에 앉았다' };
+    }
+    return { ok: false, reason: 'step', step: st.step, joined: false };
   }
 
   // ---------- v2: 「돈 외 무수치」 상태 말 ----------
@@ -755,7 +918,10 @@
   function attackPower(state) {
     return DATA.player.baseAtk + (axeUsable(state) ? DATA.axe.atkBonus : 0);
   }
-  function weaponWord(state) { return axeUsable(state) ? DATA.axe.name : '맨손'; }
+  function weaponWord(state) {
+    if (!axeUsable(state)) return '맨손';
+    return state.polishedAxe ? DATA.polishedAxe.name : DATA.axe.name;
+  }
 
   // v1: 불이 꺼졌는지(어둠) · 탈진(기어가기) 상태인지
   function isDark(state) { return !!(state.opened && state.fire <= 0); }
@@ -765,7 +931,7 @@
   function gatherSeconds(nodeKey, state) {
     var n = DATA.nodes[nodeKey];
     var sec = n.seconds;
-    if (axeUsable(state)) sec /= DATA.axe.gatherSpeed;
+    if (axeUsable(state)) sec /= (state.polishedAxe ? DATA.polishedAxe.gatherSpeed : DATA.axe.gatherSpeed);
     if (isDark(state)) sec *= DATA.fire.darkGatherSlow;
     if (state.crawling) sec *= DATA.crawl.gatherSlow;
     var bm = bagMood(state);
@@ -781,7 +947,7 @@
   function speedNote(state) {
     if (state.crawling) return '탈진이라 느림';
     if (bagMood(state).key === 'over') return '과적이라 느림';
-    if (axeUsable(state)) return '돌도끼로 빠르게';
+    if (axeUsable(state)) return (state.polishedAxe ? '간석기 도끼로 빠르게' : '돌도끼로 빠르게');
     return '';
   }
 
@@ -800,8 +966,10 @@
     if (!n) return { ok: false, reason: 'node', res: null, gained: 0, capped: false, bonus: false };
     var room = DATA.caps[n.res] - state.res[n.res];
     if (room <= 0) return { ok: false, reason: 'full', res: n.res, gained: 0, capped: true, bonus: false };
-    var gained = addRes(state, n.res, n.yield);
-    var capped = gained < n.yield;
+    // v13: 겨울에는 수확이 줄어든다 — 겨울은 '밖에서 못 버는 계절'
+    var want = isWinter(state) ? winterYield(n.yield) : n.yield;
+    var gained = addRes(state, n.res, want);
+    var capped = gained < want;
     // v3: 소인 털 조끼 · 평인 균형 의복 — 채집을 조금 더 챙긴다 (확률 추가 수확 +1)
     var bonus = false;
     var c = clothingOf(state);
@@ -836,8 +1004,9 @@
     if (!canCraftAxe(state)) return { ok: false, reason: 'lack', missing: axeMissing(state) };
     payCost(state, DATA.axe.cost);
     state.axeEquipped = true;
-    state.axeDura = DATA.durability.max;
-    return { ok: true };
+    state.axeDura = axeMax(state);
+    var first = firstCraftMark(state, 'axe');
+    return { ok: true, first: first };
   }
 
   // ---------- v1: 불 위에서 육포 말리기 (불이 켜져 있을 때만) ----------
@@ -859,7 +1028,9 @@
     if (gained < 1) {
       return { ok: false, reason: 'full' };
     }
-    return { ok: true, gained: gained, fire: state.fire };
+    // v13: 육포를 말리면 자투리 지방이 함께 떨어진다 — 유인 미끼 1조각
+    var fat = addRes(state, 'fat', state.grindstone ? 2 : 1);
+    return { ok: true, gained: gained, fat: fat, fire: state.fire };
   }
 
   // ---------- v2: 마른 장작 · 송진 장작 만들기 (불이 켜져 있을 때만) ----------
@@ -1071,12 +1242,15 @@
 
   function restAtCampfire(state) {
     if (!state.opened || state.fire <= 0) return { ok: false, reason: 'no-fire', healed: 0 };
-    var wasHp = state.hp, wasSt = state.stamina;
+    var wasHp = state.hp, wasSt = state.stamina, wasWet = state.wet || 0;
     var maxHp = maxHpOf(state);
-    state.hp = maxHp;
+    // v13: 젖은 몸은 불 곁에서 마르며 — 젖은 채 쉬면 회복이 더디다(70%까지만)
+    var goal = wasWet > 0.5 ? Math.max(wasHp, Math.round(maxHp * 0.7)) : maxHp;
+    state.hp = Math.min(maxHp, goal);
     state.stamina = DATA.player.maxStamina;
+    state.wet = 0;
     state.crawling = false;   // v1: 불 곁에서 쉬면 탈진도 풀린다
-    return { ok: wasHp < maxHp || wasSt < DATA.player.maxStamina, healed: maxHp - wasHp };
+    return { ok: wasHp < maxHp || wasSt < DATA.player.maxStamina || wasWet > 0, healed: state.hp - wasHp, slowed: wasWet > 0.5 };
   }
 
   // ---------- 턴제 사냥 (GDD §4.6 Phase 1 전투 규칙) — v3: 들토끼 · 야생 멧돼지 ----------
@@ -1350,6 +1524,14 @@
     o[K.season] = s.season || 'spring';
     o[K.seasonT] = String(Math.round((s.seasonT || 0) * 10) / 10);
     o[K.regionKills] = JSON.stringify(s.regionKills || { meadow: 0, wetland: 0, desert: 0, snow: 0 });
+    // v13: 지방 · 돌창 · 간석기 도끼 · 젖음 · 첫 제작 연출 · 부족민
+    o[K.fat] = String(s.res.fat || 0);
+    o[K.spear] = (s.spear === 'ready' || s.spear === 'broken') ? s.spear : 'none';
+    o[K.polishedAxe] = s.polishedAxe ? '1' : '0';
+    o[K.grindstone] = s.grindstone ? '1' : '0';
+    o[K.wet] = String(Math.round((s.wet || 0) * 100) / 100);
+    o[K.firstCraft] = JSON.stringify(s.firstCraft || {});
+    o[K.tribesman] = JSON.stringify({ step: (s.tribesman && s.tribesman.step) || 0, joined: !!(s.tribesman && s.tribesman.joined) });
     return o;
   }
 
@@ -1371,11 +1553,29 @@
     s.res.jerky = Math.min(DATA.caps.jerky, num(K.jerky, 0));
     s.res.drywood = Math.min(DATA.caps.drywood, num(K.drywood, 0));
     s.res.resinwood = Math.min(DATA.caps.resinwood, num(K.resinwood, 0));
+    s.res.fat = Math.min(DATA.caps.fat, num(K.fat, 0));
+    var sp0 = get(K.spear); s.spear = (sp0 === 'ready' || sp0 === 'broken') ? sp0 : 'none';
+    s.polishedAxe = get(K.polishedAxe) === '1';
+    s.grindstone = get(K.grindstone) === '1';
+    var wp0 = parseFloat(get(K.wet)); s.wet = isFinite(wp0) && wp0 > 0 ? Math.min(1, wp0) : 0;
+    s.firstCraft = {};
+    try {
+      var fc0 = JSON.parse(get(K.firstCraft) || 'null');
+      if (fc0 && typeof fc0 === 'object') Object.keys(fc0).forEach(function (k) { if (fc0[k]) s.firstCraft[k] = 1; });
+    } catch (e) {}
+    s.tribesman = { step: 0, joined: false };
+    try {
+      var tm0 = JSON.parse(get(K.tribesman) || 'null');
+      if (tm0 && typeof tm0 === 'object') {
+        var tj0 = !!tm0.joined, ts0 = parseInt(tm0.step, 10);
+        s.tribesman = { step: tj0 ? 3 : (isFinite(ts0) ? Math.max(0, Math.min(2, ts0)) : 0), joined: tj0 };
+      }
+    } catch (e) {}
     s.axeEquipped = get(K.axe) === '1';
     // v2: 내구도 키가 없는 예전 저장은 가득 찬 돌도끼로 읽는다
     var ad = get(K.axeDura);
-    var adN = (ad === null || ad === undefined || ad === '') ? DATA.durability.max : parseInt(ad, 10);
-    s.axeDura = isFinite(adN) ? Math.min(DATA.durability.max, Math.max(0, adN)) : DATA.durability.max;
+    var adN = (ad === null || ad === undefined || ad === '') ? axeMax(s) : parseInt(ad, 10);
+    s.axeDura = isFinite(adN) ? Math.min(axeMax(s), Math.max(0, adN)) : axeMax(s);
     s.kills.rabbit = num(K.killsRabbit, 0);
     // v3: 종족·의복·확장 가방은 체력 상한보다 먼저 읽는다
     var tr = get(K.tribe);
@@ -1523,6 +1723,27 @@
     repairReason: repairReason,
     canRepairAxe: canRepairAxe,
     repairAxe: repairAxe,
+    // v13: 돌창 · 간석기 도끼 · 지방 미끼 · 젖음 · 겨울 · 부족민
+    axeMax: axeMax,
+    spearReason: spearReason,
+    canCraftSpear: canCraftSpear,
+    craftSpear: craftSpear,
+    breakSpear: breakSpear,
+    spearWord: spearWord,
+    polishedReason: polishedReason,
+    canCraftPolished: canCraftPolished,
+    craftPolished: craftPolished,
+    grindReason: grindReason,
+    canCraftGrind: canCraftGrind,
+    craftGrind: craftGrind,
+    useBait: useBait,
+    wetTick: wetTick,
+    wetStage: wetStage,
+    wetStaminaMul: wetStaminaMul,
+    isWinter: isWinter,
+    winterYield: winterYield,
+    tribesmanOf: tribesmanOf,
+    tribesmanGreet: tribesmanGreet,
     hpMood: hpMood,
     enemyMood: enemyMood,
     // v3: 종족 · 의복 · 확장 가방 · 호칭 · 전진 거점 · 사냥터

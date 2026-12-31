@@ -165,8 +165,12 @@ button:focus-visible{outline:2px solid var(--amber);outline-offset:2px;}
 .fire-row.out{border-color:rgba(120,140,170,.4);background:rgba(16,22,32,.8);}
 .fire-row.out .fire-num,.fire-row.out .fire-time{color:#b8c6d8;}
 .fire-row.out .bar.fire > i{background:linear-gradient(90deg,#3c4a5c,#6a7c92);}
-#app.fire-low #vignette{background:radial-gradient(ellipse at 50% 46%, rgba(8,12,20,0) 26%, rgba(4,7,13,.8) 100%);}
-#app.fire-out #vignette{background:radial-gradient(ellipse at 50% 46%, rgba(3,6,12,.34) 8%, rgba(2,4,9,.93) 100%);}
+#app.fire-low #vignette{background:radial-gradient(ellipse at 50% 46%, rgba(8,12,20,0) 22%, rgba(3,6,12,.9) 100%);}
+#app.fire-out #vignette{background:radial-gradient(ellipse at 50% 46%, rgba(3,6,12,.42) 6%, rgba(1,3,7,.96) 100%);}
+.status-badge.wet{color:#cfe9ff;background:rgba(24,44,64,.88);border:1px solid rgba(120,180,230,.5);}
+.recipe.v13{border-color:rgba(255,190,120,.22);}
+.hunt-card.bait{border-color:rgba(255,196,120,.32);}
+.hunt-card.bait .h-ico{background:rgba(92,64,26,.6);}
 #app.opening .actions,#app.opening .hint-line{opacity:0;pointer-events:none;}
 .actions,.hint-line{transition:opacity .35s ease;}
 
@@ -1176,6 +1180,7 @@ body,#hud-top,#hud-bottom,.stats,.fire-row,.res-chip,.bar,.bar > i,.rt-enemy,.rt
       <span class="status-badge dark" id="badge-dark" hidden>🥶 어둠 · 속도 느림</span>
       <span class="status-badge crawl" id="badge-crawl" hidden>😮‍💨 탈진 · 기어가기</span>
       <span class="status-badge flame" id="badge-flame" hidden>🔥 새 불꽃 보유</span>
+      <span class="status-badge wet" id="badge-wet" hidden>💧 젖었다</span>
     </div>
     <div class="stats">
       <span id="badge-weather" class="wx-badge">☀️ 낮</span>
@@ -1201,6 +1206,7 @@ body,#hud-top,#hud-bottom,.stats,.fire-row,.res-chip,.bar,.bar > i,.rt-enemy,.rt
       <span class="res-chip" data-res="berry"><span class="ico">🍓</span><span class="nm">열매</span><b id="res-berry">0</b></span>
       <span class="res-chip" data-res="water"><span class="ico">💧</span><span class="nm">물</span><b id="res-water">0</b></span>
       <span class="res-chip" data-res="jerky"><span class="ico">🍖</span><span class="nm">육포</span><b id="res-jerky">0</b></span>
+      <span class="res-chip wide" data-res="fat" id="chip-fat" hidden><span class="ico">🧈</span><span class="nm">지방</span><b id="res-fat">0</b></span>
       <span class="res-chip wide" data-res="drywood" id="chip-drywood" hidden><span class="ico">🪵</span><span class="nm">마른장작</span><b id="res-drywood">0</b></span>
       <span class="res-chip wide" data-res="resinwood" id="chip-resinwood" hidden><span class="ico">🔥</span><span class="nm">송진장작</span><b id="res-resinwood">0</b></span>
     </div>
@@ -1279,6 +1285,54 @@ body,#hud-top,#hud-bottom,.stats,.fire-row,.res-chip,.bar,.bar > i,.rt-enemy,.rt
             <span class="cost-chip" id="cost-repair-wood">🪵 잔가지 <b>0/1</b></span>
           </div>
           <button id="btn-repair-now" class="btn amber wide">수리하기</button>
+        </div>
+        <div class="recipe v13" id="recipe-spear">
+          <div class="recipe-top">
+            <div class="recipe-icon" aria-hidden="true">🗡️</div>
+            <div class="recipe-title">
+              <h3>돌창</h3>
+              <span>투창 · 한 자루만 · 던지면 부러진다</span>
+            </div>
+            <span id="spear-state" class="pill">미제작</span>
+          </div>
+          <p class="recipe-effect">전투에서 공격을 길게 누르면 던진다 — 맞으면 크게 휘청 · 던지면 부러져 손질해 다시 만든다(회수 없음)</p>
+          <div class="recipe-cost">
+            <span class="cost-chip" id="cost-spear-wood">🪵 잔가지 <b>0/2</b></span>
+            <span class="cost-chip" id="cost-spear-stone">🪨 돌 <b>0/2</b></span>
+          </div>
+          <button id="btn-spear-now" class="btn amber wide">돌창 만들기</button>
+        </div>
+        <div class="recipe v13" id="recipe-polished">
+          <div class="recipe-top">
+            <div class="recipe-icon" aria-hidden="true">🪓</div>
+            <div class="recipe-title">
+              <h3>간석기 도끼</h3>
+              <span>신석기 · 돌도끼를 갈아 다듬기</span>
+            </div>
+            <span id="polished-state" class="pill">돌도끼 필요</span>
+          </div>
+          <p class="recipe-effect">더 매끈하고 단단해 오래간다 · 채집이 조금 더 빠르다</p>
+          <div class="recipe-cost">
+            <span class="cost-chip" id="cost-pol-stone">🪨 돌 <b>0/3</b></span>
+            <span class="cost-chip" id="cost-pol-fiber">🌾 섬유 <b>0/1</b></span>
+          </div>
+          <button id="btn-polished-now" class="btn amber wide">간석기 도끼 만들기</button>
+        </div>
+        <div class="recipe v13" id="recipe-grind">
+          <div class="recipe-top">
+            <div class="recipe-icon" aria-hidden="true">🪨</div>
+            <div class="recipe-title">
+              <h3>갈돌</h3>
+              <span>신석기 · 거점 도구</span>
+            </div>
+            <span id="grind-state" class="pill">미제작</span>
+          </div>
+          <p class="recipe-effect">육포를 말릴 때 기름기를 짜내 지방이 두 조각 나온다 — 미끼가 넉넉해진다</p>
+          <div class="recipe-cost">
+            <span class="cost-chip" id="cost-grind-stone">🪨 돌 <b>0/3</b></span>
+            <span class="cost-chip" id="cost-grind-wood">🪵 잔가지 <b>0/2</b></span>
+          </div>
+          <button id="btn-grind-now" class="btn amber wide">갈돌 만들기</button>
         </div>
       </div>
 
@@ -1494,6 +1548,8 @@ body,#hud-top,#hud-bottom,.stats,.fire-row,.res-chip,.bar,.bar > i,.rt-enemy,.rt
       <div class="hunt-list">
         <button type="button" class="hunt-card" id="hunt-rabbit"><span class="h-ico" aria-hidden="true">🐇</span><span><b>들토끼</b><small>풀밭의 작은 들짐승 · 도약 박치기를 예고한다</small></span><span class="h-tag">초원</span></button>
         <button type="button" class="hunt-card" id="hunt-boar"><span class="h-ico" aria-hidden="true">🐗</span><span><b>야생 멧돼지</b><small>큰 돌진을 예고한다 · 몸을 틀어 피한다 · 전리품이 두툼하다</small></span><span class="h-tag" id="hunt-boar-tag">깊은 숲길</span></button>
+        <button type="button" class="hunt-card bait" id="hunt-rabbit-bait"><span class="h-ico" aria-hidden="true">🧈</span><span><b>지방으로 유인 — 들토끼</b><small>지방 냄새에 이끌려 다가온다 · 기습한 첫 일격이 크게 들어가고 휘청</small></span><span class="h-tag" id="hunt-rabbit-bait-tag">지방 1</span></button>
+        <button type="button" class="hunt-card bait" id="hunt-boar-bait"><span class="h-ico" aria-hidden="true">🧈</span><span><b>지방으로 유인 — 야생 멧돼지</b><small>먹이 냄새로 불러낸다 · 기습한 첫 일격이 크게 들어가고 휘청</small></span><span class="h-tag" id="hunt-boar-bait-tag">지방 1</span></button>
       </div>
       <p class="sheet-note" id="hunt-note">적이 몸을 웅크리고 붉게 빛나며 예고하면 구르기로 피하거나 방어로 받아쳐 휘청하게 만든다. 멧돼지는 재빨라서 평인 균형 의복이 잘 맞힌다.</p>
     </section>
