@@ -190,7 +190,26 @@
         day:   { id: 'day',   name: '낮',      icon: '☀️', label: '☀️ 낮',              decay: 1.0,  wind: false },
         dusk:  { id: 'dusk',  name: '해 질 녘', icon: '🌆', label: '🌆 해 질 녘 · 바람', decay: 1.1,  wind: true },
         night: { id: 'night', name: '밤',      icon: '🌙', label: '🌙 밤 · 추위',       decay: 1.35, wind: false },
-        rain:  { id: 'rain',  name: '비',      icon: '🌧️', label: '🌧️ 비 · 흐림',       decay: 1.6,  wind: true, springFactor: 0.65 }
+        rain:  { id: 'rain',  name: '비',      icon: '🌧️', label: '🌧️ 비 · 흐림',       decay: 1.6,  wind: true, springFactor: 0.65 },
+        // v14: 여명 — 해가 뜨기 직전/직후(일출 −60분 ~ +30분). 하루 4단계 순환 대신 실제 시각·위도·계절의 태양 계산으로 판정
+        dawn:  { id: 'dawn',  name: '여명',    icon: '🌅', label: '🌅 여명 · 안개',      decay: 1.06, wind: false }
+      }
+    },
+
+    // ───────────────────────── v14: 지구 시계 — 실제 시각·날짜 + 배속 ×6 + 태양 계산 ─────────────────────────
+    //   진입 시 기기 실제 시각·날짜(KST)에서 시작 → 플레이 중 게임 시간이 ×6으로 흐른다(게임 하루 = 실제 4시간).
+    //   낮/여명/해 질 녘/밤은 게임 시각 + 기후 위도 + 게임 날짜로 실제 일출·일몰을 계산해 정한다(외부 라이브러리 0).
+    //   비·눈보라·모래바람은 하루 단계와 분리된 날씨 겹(weather layer)으로 계절·기후 확률에 따라 내린다.
+    time: {
+      scale: 6,            // 배속: 게임 1초 = 실제 1/6초 (하루 24게임시간 = 실제 4시간)
+      solarNoon: 12.5,     // 태양 정오(게임 시각, 분 단위 아님·시 단위)
+      lat: { meadow: 40, wetland: 30, desert: 25, snow: 64 },
+      dawnBefore: 60, dawnAfter: 30, duskBefore: 60, duskAfter: 30,   // 분
+      rain: {              // 시간대별 비·눈·모래바람 확률(계절·기후) — 낮·여명·해 질 녘에만(밤은 밤으로 둔다)
+        meadow:  { spring: 0.22, summer: 0.24, autumn: 0.15, winter: 0.12 },
+        wetland: { spring: 0.25, summer: 0.50, autumn: 0.20, winter: 0.15 },
+        desert:  { spring: 0.10, summer: 0.06, autumn: 0.07, winter: 0.05 },
+        snow:    { spring: 0.15, summer: 0.22, autumn: 0.20, winter: 0.30 }
       }
     },
 
@@ -204,18 +223,22 @@
           id: 'meadow', name: '초원', icon: '🌾',
           line: '넓은 잔디·숲·시냇물 — 뚜렷한 사계절',
           seasons: ['spring', 'summer', 'autumn', 'winter'], seasonSec: 120,
+          // v14: 실제 달력 경계(월·일) — 40°N 온대 초원: 봄 3/1 · 여름 6/1 · 가을 9/1 · 겨울 12/1
+          seasonBounds: [{ id: 'spring', md: 301 }, { id: 'summer', md: 601 }, { id: 'autumn', md: 901 }, { id: 'winter', md: 1201 }],
           seasonInfo: { spring: { name: '봄', icon: '🌸' }, summer: { name: '여름', icon: '☀️' }, autumn: { name: '가을', icon: '🍂' }, winter: { name: '겨울', icon: '❄️' } },
-          seasonDecay: { spring: 1, summer: 1, autumn: 1, winter: 1 },
+          seasonDecay: { spring: 1, summer: 1.03, autumn: 1, winter: 1.12 },
           weather: {},
           critters: [{ kind: 'mouse', name: '들쥐', icon: '🐭' }, { kind: 'rabbit', name: '들토끼', icon: '🐇' }],
           goalNeed: 2, goalText: '초원 사냥터에서 들짐승을 사냥해 초원을 지켜내자'
         },
         wetland: {
           id: 'wetland', name: '습지', icon: '🌿',
-          line: '덥고 습함 — 우기엔 폭우와 불어난 물, 건기엔 빠진 물가',
-          seasons: ['rainy', 'dry'], seasonSec: 90,
-          seasonInfo: { rainy: { name: '우기', icon: '🌧️' }, dry: { name: '건기', icon: '🌤️' } },
-          seasonDecay: { rainy: 1.12, dry: 0.95 },
+          line: '덥고 습함 — 여름 장마·우기, 가을~겨울 건기',
+          seasons: ['spring', 'summer', 'autumn', 'winter'], seasonSec: 90,
+          // v14: 30°N 열대·아열대 습지 — 봄 3/1 · 여름(장마·우기) 5/16 · 가을(건기 시작) 10/1 · 겨울 12/1
+          seasonBounds: [{ id: 'spring', md: 301 }, { id: 'summer', md: 516 }, { id: 'autumn', md: 1001 }, { id: 'winter', md: 1201 }],
+          seasonInfo: { spring: { name: '봄', icon: '🌱' }, summer: { name: '여름 · 장마', icon: '🌧️' }, autumn: { name: '가을 · 건기', icon: '🍂' }, winter: { name: '겨울 · 습한 냉기', icon: '🌫️' } },
+          seasonDecay: { spring: 1, summer: 1.12, autumn: 0.95, winter: 1.08 },
           weather: {
             day:   { label: '🌤️ 무더위 · 습함', decay: 1.10 },
             dusk:  { label: '🌫️ 해 질 녘 · 옅은 안개', decay: 1.12, wind: true },
@@ -228,9 +251,11 @@
         desert: {
           id: 'desert', name: '사막', icon: '🏜️',
           line: '낮엔 폭염·밤엔 한파 — 극심한 일교차, 오아시스',
-          seasons: ['heat', 'cool'], seasonSec: 90,
-          seasonInfo: { heat: { name: '혹서기', icon: '🔥' }, cool: { name: '선선한 계절', icon: '🌤️' } },
-          seasonDecay: { heat: 1.10, cool: 0.94 },
+          seasons: ['spring', 'summer', 'autumn', 'winter'], seasonSec: 90,
+          // v14: 25°N 사하라형 사막 — 봄(건조·모래바람) 3/1 · 긴 여름(혹서) 5/1 · 가을 10/1 · 겨울(선선한 건기) 12/1
+          seasonBounds: [{ id: 'spring', md: 301 }, { id: 'summer', md: 501 }, { id: 'autumn', md: 1001 }, { id: 'winter', md: 1201 }],
+          seasonInfo: { spring: { name: '봄 · 모래바람', icon: '🌪️' }, summer: { name: '여름 · 혹서', icon: '🔥' }, autumn: { name: '가을 · 선선', icon: '🌤️' }, winter: { name: '겨울 · 선선한 건기', icon: '🌤️' } },
+          seasonDecay: { spring: 1.02, summer: 1.10, autumn: 0.94, winter: 1.0 },
           weather: {
             day:   { label: '🔥 낮 · 폭염', decay: 1.45, hot: true },
             dusk:  { label: '🌇 해 질 녘 · 모래바람', decay: 1.15, wind: true },
@@ -242,10 +267,12 @@
         },
         snow: {
           id: 'snow', name: '설원', icon: '❄️',
-          line: '추위와 긴 겨울, 가끔 해빙기 — 불씨·체온 관리',
-          seasons: ['winter', 'thaw'], seasonSec: 120,
-          seasonInfo: { winter: { name: '긴 겨울', icon: '❄️' }, thaw: { name: '해빙기', icon: '💧' } },
-          seasonDecay: { winter: 1.15, thaw: 0.92 },
+          line: '긴 겨울, 짧은 해빙 봄·여름 — 불씨·체온 관리',
+          seasons: ['spring', 'summer', 'autumn', 'winter'], seasonSec: 120,
+          // v14: 64°N 아한대 설원 — 봄(해빙 시작) 5/1 · 짧은 여름(해빙기) 6/1 · 가을(첫 서리) 8/16 · 긴 겨울 10/1~4/30
+          seasonBounds: [{ id: 'spring', md: 501 }, { id: 'summer', md: 601 }, { id: 'autumn', md: 816 }, { id: 'winter', md: 1001 }],
+          seasonInfo: { spring: { name: '봄 · 해빙', icon: '💧' }, summer: { name: '여름 · 해빙기', icon: '☀️' }, autumn: { name: '가을 · 첫 서리', icon: '🍂' }, winter: { name: '긴 겨울', icon: '❄️' } },
+          seasonDecay: { spring: 0.98, summer: 0.90, autumn: 0.95, winter: 1.15 },
           weather: {
             day:   { label: '❄️ 낮 · 눈부심', decay: 1.25 },
             dusk:  { label: '🌆 해 질 녘 · 칼바람', decay: 1.30, wind: true },
@@ -349,7 +376,9 @@
       climate: 'tp.climate', season: 'tp.season', seasonT: 'tp.seasonT', regionKills: 'tp.regionKills',
       // v13: 지방 · 돌창 · 간석기 도끼 · 젖음 · 첫 제작 연출 · 부족민
       fat: 'tp.res.fat', spear: 'tp.gear.spear', polishedAxe: 'tp.gear.polishedAxe', grindstone: 'tp.gear.grindstone', wet: 'tp.wet',
-      firstCraft: 'tp.firstCraft', tribesman: 'tp.tribesman'
+      firstCraft: 'tp.firstCraft', tribesman: 'tp.tribesman',
+      // v14: 게임 날짜(일 수)·시각(분)·강제 계절/날씨(검수 훅) · 상처
+      gameDay: 'tp.gameDay', gameMin: 'tp.gameMin', seasonForce: 'tp.seasonForce', weatherForce: 'tp.weatherForce', wound: 'tp.wound'
     }
   };
 
@@ -393,6 +422,9 @@
       climate: 'meadow',
       season: 'spring',
       seasonT: 0,
+      // v14: 지구 시계 — 게임 날짜(1970-01-01부터 일 수)·시각(0~1440분) · 강제 계절/날씨(검수·세이브 훅)
+      gameDay: null, gameMin: 720, seasonForce: null, weatherForce: null,
+      wound: 0,        // v14: 피격 상처 — 맞으면 곧 치명타(기운 회복·속도 둔화, 시간이 지나면 아문다)
       regionKills: { meadow: 0, wetland: 0, desert: 0, snow: 0 }
     };
   }
@@ -616,9 +648,12 @@
     Object.keys(o).forEach(function (k) { m[k] = o[k]; });
     return m;
   }
+  // v14: 예전 계절 id 호환(다른 기후의 옛 2계절 이름 → 공통 4계절)
+  var SEASON_ALIAS = { rainy: 'summer', dry: 'autumn', heat: 'summer', cool: 'autumn', thaw: 'spring' };
+  function canonicalSeason(id) { return SEASON_ALIAS[id] || id; }
   function seasonOf(state) {
     var cl = climateOf(state);
-    var id = (state && state.season) || cl.seasons[0];
+    var id = canonicalSeason((state && state.season) || cl.seasons[0]);
     if (cl.seasons.indexOf(id) < 0) id = cl.seasons[0];
     var info = cl.seasonInfo[id] || { name: id, icon: '' };
     return { id: id, name: info.name, icon: info.icon, idx: cl.seasons.indexOf(id), len: cl.seasonSec, list: cl.seasons };
@@ -627,13 +662,17 @@
     var cl = DATA.climates.list[id];
     if (!cl) return { ok: false, reason: 'climate' };
     var same = state.climate === id;
-    state.climate = id; state.season = cl.seasons[0]; state.seasonT = 0;
+    state.climate = id; state.seasonT = 0;
+    // v14: 실제 달력이 있으면 그 날짜의 계절로, 없으면 봄부터
+    state.seasonForce = null;
+    state.season = state.gameDay != null ? seasonForDate(cl, state.gameDay) : cl.seasons[0];
     return { ok: true, same: same, climate: id, name: cl.name, season: state.season };
   }
   function setSeason(state, id) {
     var cl = climateOf(state);
-    if (cl.seasons.indexOf(id) < 0) return false;
-    state.season = id; state.seasonT = 0;
+    var cid = canonicalSeason(id);
+    if (cl.seasons.indexOf(cid) < 0) return false;
+    state.season = cid; state.seasonForce = cid; state.seasonT = 0;
     return true;
   }
   function regionKillsOf(state, id) {
@@ -658,7 +697,83 @@
     return null;
   }
 
-  // ---------- v2: 날씨·낮밤 ----------
+  // ---------- v2: 날씨·낮밤 → v14: 실제 시각·태양 계산 ----------
+  //  게임 날짜(gameDay: 1970-01-01부터의 일 수, KST) · 시각(gameMin: 0~1440분, KST)
+  var KST_MS = 9 * 3600 * 1000;
+  function syncClock(state, ms) {
+    var t = (ms == null ? Date.now() : ms) + KST_MS;
+    state.gameDay = Math.floor(t / 86400000);
+    state.gameMin = (t % 86400000) / 60000;
+    return { gameDay: state.gameDay, gameMin: state.gameMin };
+  }
+  function dateOfDay(day) {
+    var d = new Date(day * 86400000);
+    return { month: d.getUTCMonth() + 1, date: d.getUTCDate(), doy: Math.floor((day * 86400000 - Date.UTC(d.getUTCFullYear(), 0, 0)) / 86400000) };
+  }
+  function seasonForDate(cl, gameDay) {
+    var p = dateOfDay(gameDay), md = p.month * 100 + p.date;
+    var b = cl.seasonBounds || [];
+    var out = 'winter';
+    for (var i = 0; i < b.length; i++) { if (md >= b[i].md) out = b[i].id; }
+    // 경계 앞(예: 1~2월)은 마지막 계절(겨울)로
+    if (md < b[0].md) out = b[b.length - 1].id;
+    return out;
+  }
+  // 태양 적위·시각각(대기 굴절 −0.833° 포함) — 일출·일몰 시각(게임 시각, 시 단위). 외부 라이브러리 0
+  function solarHours(latDeg, doy) {
+    var g = 2 * Math.PI / 365 * (doy - 1);
+    var decl = 0.006918 - 0.399912 * Math.cos(g) + 0.070257 * Math.sin(g) - 0.006758 * Math.cos(2 * g) + 0.000907 * Math.sin(2 * g) - 0.002697 * Math.cos(3 * g) + 0.00148 * Math.sin(3 * g);
+    var lat = latDeg * Math.PI / 180;
+    var cosH = (Math.sin(-0.833 * Math.PI / 180) - Math.sin(lat) * Math.sin(decl)) / (Math.cos(lat) * Math.cos(decl));
+    cosH = Math.max(-1, Math.min(1, cosH));
+    var H = Math.acos(cosH) * 180 / Math.PI / 15;
+    var noon = DATA.time.solarNoon;
+    return { rise: noon - H, set: noon + H, dayLen: H * 2, noon: noon };
+  }
+  function sunOf(state) {
+    var cl = climateOf(state);
+    var lat = DATA.time.lat[cl.id] || 40;
+    var doy = state.gameDay != null ? dateOfDay(state.gameDay).doy : 1;
+    return solarHours(lat, doy);
+  }
+  // 위상: 여명 · 낮 · 해 질 녘 · 밤 (해 질 녘/여명 길이는 위도가 높을수록 조금 길게)
+  function phaseFor(state) {
+    var T = DATA.time, s = sunOf(state);
+    var h = (state.gameMin != null ? state.gameMin : 720) / 60;
+    var cl = climateOf(state), lat = T.lat[cl.id] || 40;
+    var wide = lat >= 55 ? 1.35 : 1;
+    var db = T.dawnBefore * wide / 60, da = T.dawnAfter * wide / 60, kb = T.duskBefore * wide / 60, ka = T.duskAfter * wide / 60;
+    if (h >= s.rise - db && h < s.rise + da) return 'dawn';
+    if (h >= s.rise + da && h < s.set - kb) return 'day';
+    if (h >= s.set - kb && h < s.set + ka) return 'dusk';
+    return 'night';
+  }
+  // 날씨 겹 — 하루 4단계와 분리. 계절·기후 확률로 낮·여명·해 질 녘에만 비(모래바람·눈보라 포함)
+  function rainyAt(state) {
+    var cl = climateOf(state), sea = seasonOf(state), T = DATA.time;
+    var ph = phaseFor(state);
+    if (ph === 'night') return false;
+    var p = ((T.rain[cl.id] || T.rain.meadow)[sea.id]) || 0;
+    if (!(p > 0)) return false;
+    var h = (state.gameMin || 0) / 60;
+    var slot = (state.gameDay || 0) * 4 + Math.floor(h / 6);
+    var x = Math.sin(slot * 127.1 + cl.id.length * 311.7) * 43758.5453;
+    x = x - Math.floor(x);
+    return x < p;
+  }
+  // v14 단일 진입점 — 기후 계산을 한곳에서: envOf(state) → 계절·위상·날씨·해
+  function envOf(state) {
+    var cl = climateOf(state), sea = seasonOf(state);
+    var ph = phaseFor(state), rain = rainyAt(state);
+    var sun = sunOf(state);
+    return {
+      climate: cl.id, climateName: cl.name, season: sea.id, seasonName: sea.name, seasonIcon: sea.icon,
+      phase: ph, rainy: rain, weather: state.weather,
+      sun: { rise: sun.rise, set: sun.set, dayLen: sun.dayLen },
+      hour: Math.floor((state.gameMin || 0) / 60), minute: Math.floor((state.gameMin || 0) % 60),
+      gameDay: state.gameDay, severity: (sea.id === 'winter' ? 1 : 0)
+    };
+  }
   function weatherOf(state) { return climateWeather(state); }
   function weatherDecayMult(state) {
     var w = climateWeather(state);
@@ -705,32 +820,44 @@
     }
     return w.rampSec / 2 + (age - (w.graceSec + w.rampSec));
   }
+  // v14: 시계 — 게임 시각이 배속(×6)으로 흐르고, 실제 달력으로 계절이 정해진다.
+  //   검수·세이브 훅: setSeason(state, id) 은 강제 계절(seasonForce), setWeather(state, id) 는 강제 날씨(weatherForce).
+  //   강제 계절이 있는 동안에는 옛 계절 시계(seasonT)로 4계절이 순환하고, 없으면 실제 달력(seasonBounds)을 따른다.
   function tickWeather(state, dtSec) {
     if (!(dtSec > 0)) return false;
-    state.weatherT = (state.weatherT || 0) + dtSec;
+    if (state.gameDay == null) syncClock(state, Date.now());
     var changed = false;
-    while (state.weatherT >= DATA.weather.phaseSec) {
-      state.weatherT -= DATA.weather.phaseSec;
-      var idx = DATA.weather.order.indexOf(state.weather);
-      state.weather = DATA.weather.order[(idx + 1) % DATA.weather.order.length];
-      changed = true;
+    var T = DATA.time, cl = climateOf(state);
+    state.weatherT = (state.weatherT || 0) + dtSec;
+    // 게임 시각 진행 (배속 ×6 → 실제 1초에 게임 6초)
+    state.gameMin = (state.gameMin == null ? 720 : state.gameMin) + dtSec * T.scale / 60;
+    while (state.gameMin >= 1440) { state.gameMin -= 1440; state.gameDay = (state.gameDay || 0) + 1; }
+    if (state.seasonForce) {
+      var si = cl.seasons.indexOf(canonicalSeason(state.season));
+      if (si < 0) si = 0;
+      state.seasonT = (state.seasonT || 0) + dtSec;
+      while (state.seasonT >= cl.seasonSec) {
+        state.seasonT -= cl.seasonSec;
+        si = (si + 1) % cl.seasons.length;
+        state.season = cl.seasons[si]; state.seasonForce = state.season;
+        changed = true;
+      }
+    } else {
+      var ns = seasonForDate(cl, state.gameDay);
+      if (ns !== state.season) { state.season = ns; changed = true; }
     }
-    // v11: 계절 시계 — 시간이 지나면 같은 기후 안에서 계절이 돌아간다
-    var cl = climateOf(state);
-    var si = cl.seasons.indexOf(state.season);
-    if (si < 0) { state.season = cl.seasons[0]; si = 0; }
-    state.seasonT = (state.seasonT || 0) + dtSec;
-    while (state.seasonT >= cl.seasonSec) {
-      state.seasonT -= cl.seasonSec;
-      si = (si + 1) % cl.seasons.length;
-      state.season = cl.seasons[si];
-      changed = true;
+    // 하루 위상 · 날씨 겹 (강제 날씨가 있으면 그대로 둔다)
+    if (!state.weatherForce) {
+      var ph = phaseFor(state);
+      var w = rainyAt(state) ? 'rain' : ph;
+      if (w !== state.weather) { state.weather = w; changed = true; }
     }
     return changed;
   }
   function setWeather(state, id) {
+    if (id == null) { state.weatherForce = null; return true; }
     if (!DATA.weather.states[id]) return false;
-    state.weather = id; state.weatherT = 0;
+    state.weather = id; state.weatherT = 0; state.weatherForce = id;
     return true;
   }
 
@@ -1532,6 +1659,12 @@
     o[K.wet] = String(Math.round((s.wet || 0) * 100) / 100);
     o[K.firstCraft] = JSON.stringify(s.firstCraft || {});
     o[K.tribesman] = JSON.stringify({ step: (s.tribesman && s.tribesman.step) || 0, joined: !!(s.tribesman && s.tribesman.joined) });
+    // v14: 지구 시계 — 게임 날짜·시각·강제 계절/날씨·상처
+    if (s.gameDay != null) o[K.gameDay] = String(s.gameDay);
+    if (s.gameMin != null) o[K.gameMin] = String(Math.round(s.gameMin * 10) / 10);
+    if (s.seasonForce) o[K.seasonForce] = s.seasonForce;
+    if (s.weatherForce) o[K.weatherForce] = s.weatherForce;
+    o[K.wound] = String(Math.round((s.wound || 0) * 100) / 100);
     return o;
   }
 
@@ -1651,6 +1784,18 @@
     if (sea && DATA.climates.list[s.climate].seasons.indexOf(sea) >= 0) s.season = sea;
     var st2 = parseFloat(get(K.seasonT));
     s.seasonT = isFinite(st2) && st2 >= 0 ? Math.min(DATA.climates.list[s.climate].seasonSec, st2) : 0;
+    // v14: 지구 시계 — 게임 날짜·시각·강제 계절/날씨·상처 (예전 저장에는 없다 → null 로 두고 첫 tick 에 실제 시각으로 맞춘다)
+    var gd = parseInt(get(K.gameDay), 10);
+    s.gameDay = isFinite(gd) ? gd : null;
+    var gm = parseFloat(get(K.gameMin));
+    s.gameMin = isFinite(gm) && gm >= 0 && gm < 1440 ? gm : 720;
+    var sf = get(K.seasonForce), wf = get(K.weatherForce);
+    s.seasonForce = (sf && DATA.climates.list[s.climate].seasons.indexOf(canonicalSeason(sf)) >= 0) ? canonicalSeason(sf) : null;
+    if (s.seasonForce) s.season = s.seasonForce;
+    s.weatherForce = (wf && DATA.weather.states[wf]) ? wf : null;
+    if (s.weatherForce) s.weather = s.weatherForce;
+    var wd = parseFloat(get(K.wound));
+    s.wound = isFinite(wd) && wd >= 0 && wd <= 1 ? wd : 0;
     s.regionKills = { meadow: 0, wetland: 0, desert: 0, snow: 0 };
     try {
       var rk = JSON.parse(get(K.regionKills) || 'null');
@@ -1716,6 +1861,16 @@
     warmupFactor: warmupFactor,
     tickWeather: tickWeather,
     setWeather: setWeather,
+    // v14: 지구 시계 — 실제 시각·날짜 + 배속 ×6 + 태양 계산 · 단일 진입점 envOf
+    syncClock: syncClock,
+    envOf: envOf,
+    dateOfDay: dateOfDay,
+    seasonForDate: seasonForDate,
+    solarHours: solarHours,
+    sunOf: sunOf,
+    phaseFor: phaseFor,
+    rainyAt: rainyAt,
+    canonicalSeason: canonicalSeason,
     axeUsable: axeUsable,
     durabilityWord: durabilityWord,
     axeWord: axeWord,

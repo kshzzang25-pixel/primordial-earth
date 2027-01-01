@@ -1053,16 +1053,18 @@ body,#hud-top,#hud-bottom,.stats,.fire-row,.res-chip,.bar,.bar > i,.rt-enemy,.rt
 /* ③ 급소 배지 (소인 치명타) — 연계 태그는 느린 기기에서도 바로 뜨게 opacity 전환을 끈다 */
 .rt-chain-tag{transition:transform .12s ease;}
 .rt-crit{position:absolute;right:12px;bottom:94px;z-index:3;padding:2px 9px;border-radius:999px;font-family:Jua,Pretendard,sans-serif;font-size:12.5px;line-height:1.25;white-space:nowrap;color:#2a1405;
-  background:linear-gradient(180deg,#fff2a8,#ffc83c);border:1.5px solid rgba(255,248,214,.95);box-shadow:0 0 14px rgba(255,210,80,.65);pointer-events:none;opacity:0;transform:scale(.9);transition:opacity .12s ease, transform .12s ease;}
-.rt-crit.ready{opacity:1;transform:scale(1);animation:critReady .5s ease-in-out infinite alternate;}
+  background:linear-gradient(180deg,#fff2a8,#ffc83c);border:1.5px solid rgba(255,248,214,.95);box-shadow:0 0 14px rgba(255,210,80,.65);pointer-events:none;opacity:0;transform:scale(.9);transition:transform .12s ease;}
+.rt-crit.ready{opacity:1;transform:scale(1);transition-duration:.06s;animation:critReady .5s ease-in-out infinite alternate;}
 .rt-crit.hit{opacity:1;transform:scale(1.14);animation:none;background:linear-gradient(180deg,#ffffff,#ffd84a);}
 @keyframes critReady{from{filter:brightness(1);}to{filter:brightness(1.22);}}
 #app.rt.land .rt-crit{right:8px;bottom:106px;font-size:11px;}
 /* ④ 4대 기후 분위기 — 날씨 틴트·비/눈·모래바람 */
 #snow-layer{position:absolute;inset:0;pointer-events:none;overflow:hidden;opacity:0;transition:opacity .8s ease;z-index:2;}
+#minimap{position:absolute;right:8px;top:56px;width:84px;height:84px;z-index:6;border-radius:50%;background:rgba(12,20,16,.40);border:1px solid rgba(255,240,210,.38);pointer-events:none;box-shadow:0 2px 8px rgba(0,0,0,.35);}
+#app.land #minimap{width:78px;height:78px;top:52px;}
 #snow-layer i{position:absolute;top:-10%;left:var(--x);width:5px;height:5px;border-radius:50%;background:radial-gradient(circle,rgba(255,255,255,.96) 0%,rgba(255,255,255,.25) 55%,rgba(255,255,255,0) 100%);animation:snowFall var(--d) linear var(--dl) infinite;}
 @keyframes snowFall{0%{transform:translate(0,-12vh);opacity:0}10%{opacity:.95}100%{transform:translate(7vw,112vh);opacity:.25}}
-#app.cl-snow #snow-layer,#app.se-winter #snow-layer{opacity:1;}
+#app.cl-snow.se-winter #snow-layer,#app.cl-snow.se-spring #snow-layer,#app.cl-snow.se-autumn #snow-layer,#app.cl-meadow.se-winter #snow-layer{opacity:1;}
 #app.cl-snow.wx-rain #rain-layer i{width:4px;height:4px;border-radius:50%;background:rgba(255,255,255,.92);animation-name:snowFall;animation-duration:var(--d);}
 #app.cl-desert.wx-rain #rain-layer i{width:2.4px;height:26px;background:linear-gradient(to bottom,rgba(240,210,150,0),rgba(240,210,150,.55));}
 #app.cl-wetland.wx-rain #rain-layer i{height:24px;width:1.5px;background:linear-gradient(to bottom,rgba(200,228,255,0),rgba(200,228,255,.8));}
@@ -1140,6 +1142,7 @@ body,#hud-top,#hud-bottom,.stats,.fire-row,.res-chip,.bar,.bar > i,.rt-enemy,.rt
     <div id="snow-layer" aria-hidden="true"><i style="--x:5%;--d:4.60s;--dl:1.85s"></i><i style="--x:12%;--d:5.44s;--dl:1.85s"></i><i style="--x:19%;--d:6.28s;--dl:1.85s"></i><i style="--x:27%;--d:5.44s;--dl:2.22s"></i><i style="--x:34%;--d:6.28s;--dl:2.22s"></i><i style="--x:41%;--d:5.02s;--dl:2.22s"></i><i style="--x:49%;--d:6.28s;--dl:0.00s"></i><i style="--x:56%;--d:5.02s;--dl:0.00s"></i><i style="--x:63%;--d:5.86s;--dl:0.00s"></i><i style="--x:71%;--d:5.02s;--dl:0.37s"></i><i style="--x:78%;--d:5.86s;--dl:0.37s"></i><i style="--x:85%;--d:4.60s;--dl:0.37s"></i><i style="--x:92%;--d:5.44s;--dl:0.37s"></i><i style="--x:97%;--d:5.44s;--dl:2.22s"></i><i style="--x:8%;--d:5.86s;--dl:0.37s"></i><i style="--x:23%;--d:5.86s;--dl:0.74s"></i><i style="--x:45%;--d:4.60s;--dl:1.11s"></i><i style="--x:67%;--d:5.44s;--dl:1.48s"></i><i style="--x:88%;--d:5.86s;--dl:1.48s"></i></div>
     <div id="hurt-vignette" aria-hidden="true"></div>
     <div id="tags"></div>
+    <canvas id="minimap" width="168" height="168" aria-hidden="true"></canvas>
     <div id="floats"></div>
     <div id="rt-alert" class="rt-alert off" aria-hidden="true"><span class="rt-alert-in" id="rt-alert-txt">⚠️ 도약 박치기!</span></div>
     <button id="camp-tag" class="camp-tag off" type="button" aria-label="거점 이동"><span class="camp-bubble"><span class="ci">⛺</span><span id="camp-tag-text">전진 거점</span></span></button>
@@ -1162,6 +1165,7 @@ body,#hud-top,#hud-bottom,.stats,.fire-row,.res-chip,.bar,.bar > i,.rt-enemy,.rt
       <div class="top-btns">
         <button id="btn-hud-toggle" class="icon-btn" type="button" aria-label="상단 정보 펼치기" aria-expanded="false">▾</button>
         <button id="btn-sound" class="icon-btn" type="button" aria-label="소리 끄기" aria-pressed="false">🔊</button>
+        <button id="btn-full" class="icon-btn" type="button" aria-label="전체화면">⛶</button>
         <button id="btn-region" class="icon-btn" type="button" aria-label="지역 선택">🌾</button>
         <button id="btn-tribe" class="icon-btn" aria-label="종족 바꾸기">🧍</button>
         <button id="btn-help" class="icon-btn" aria-label="도움말">?</button>

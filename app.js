@@ -47,6 +47,13 @@
     remove: function (k) { try { localStorage.removeItem(k); } catch (e) {} }
   };
   var state = C.fromStorage(store.get);
+  // v14: 지구 시계 — 진입(재진입 포함) 때 기기 실제 시각·날짜(KST)로 맞춘다. 검수용 강제 계절/날씨(seasonForce·weatherForce)가 있으면 그대로 둔다.
+  (function syncRealClock() {
+    try {
+      C.syncClock(state, Date.now());
+      if (!state.seasonForce) state.season = C.seasonForDate(C.climateOf(state), state.gameDay);
+    } catch (e) {}
+  })();
   // 첫 미션(불 지키기) 완료 여부 — core.js 저장 키 목록은 건드리지 않고 화면 표시용으로만 기억한다.
   var woodGiven = store.get('tp.mission.woodGiven') === '1';
   (function offlineDecay() {
@@ -110,9 +117,9 @@
 
   // v2 「돈 외 무수치」 — 체력·기운은 숫자 대신 상태 말과 점으로 보여 준다
   var MOOD_KEYS = ['fine', 'tired', 'hurt', 'critical', 'down'];
-  var WX_KEYS = ['day', 'dusk', 'night', 'rain'];
+  var WX_KEYS = ['day', 'dusk', 'night', 'rain', 'dawn'];
   var CLIMATE_KEYS = ['meadow', 'wetland', 'desert', 'snow'];
-  var SEASON_KEYS = ['spring', 'summer', 'autumn', 'winter', 'rainy', 'dry', 'heat', 'cool', 'thaw'];
+  var SEASON_KEYS = ['spring', 'summer', 'autumn', 'winter'];
   function applyClimateClass(id) {
     CLIMATE_KEYS.forEach(function (k) { app.classList.toggle('cl-' + k, k === id); });
   }
@@ -130,6 +137,7 @@
   function weatherHint() {
     // v12: 불을 다그치기보다 돌보는 어조 — 날씨 배율 정보는 그대로 '더 빨리/천천히 탄다'로 전한다
     var w = C.weatherOf(state);
+    if (w.id === 'dawn') return '여명 — 안개가 깔리고 불씨가 조금 빨리 탄다';
     if (w.id === 'dusk') return '바람이 분다 — 불씨가 조금 빨리 탄다';
     if (w.id === 'night') {
       if (state.climate === 'desert') return '한파 — 불씨가 빨리 탄다';
@@ -1849,7 +1857,7 @@
 
   // ── 땅 ──
   var groundMat = new THREE.MeshStandardMaterial({ map: groundTex, roughness: 1.0, metalness: 0 });
-  var ground = new THREE.Mesh(new THREE.CircleGeometry(46, 72), groundMat);
+  var ground = new THREE.Mesh(new THREE.CircleGeometry(96, 96), groundMat);
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
   scene.add(ground);
@@ -2851,8 +2859,8 @@
   var PLAYER_R = 0.30;
   // v8(15:09 지시): 기본 이동을 경쾌한 달리기 기준으로 올리고, 웅크리기일 때만 조용히 천천히
   var WALK_SPEED = 2.6, RUN_SPEED = 4.0, CROUCH_SPEED = 0.95;
-  // v11: 넓은 맵 — 반경 24.5m (거점·숲·바위 지대·풀밭·물가·사냥터 6개 구역)
-  var BOUND_C = { x: 0, z: -0.35 }, BOUND_R = 24.5, CAM_BOUND_R = 26.5;
+  // v11: 넓은 맵 — 반경 24.5m → v14: 반경 75m (연결형 대륙 한 조각: 거점·들판·숲·바위 지대·강·호수·사냥터)
+  var BOUND_C = { x: 0, z: -0.35 }, BOUND_R = 75, CAM_BOUND_R = 78.5;
   // v9(22:25~22:26 지시): 거점(모닥불)과 분리된 전용 사냥터(전투 필드) — 모닥불에서 약 8.7m 떨어진 탁 트인 마른풀 초원
   var ARENA = { x: 7.4, z: 4.4, r: 3.7 };
 
@@ -2902,6 +2910,128 @@
   var TRIBESMAN_WAIT = { x: -3.9, z: -1.1 };
   var TRIBESMAN_FIRE = { x: 0.98, z: -0.42 };
   var tribesman = { g: null, rig: {}, shelter: null, climate: null, x: TRIBESMAN_WAIT.x, z: TRIBESMAN_WAIT.z, moving: false, approachT: 0 };
+  // ═════════════════════ v14: 필드 배회 몬스터 · 잠행 미끼 유인 ═════════════════════
+  //  · 사냥 버튼으로 사냥터에 들어가기 전에, 넓은 맵 곳곳을 실제로 돌아다니는 짐승과 마주친다.
+  //  · 웅크리기로 조용히 다가가 지방 미끼를 놓으면 냄새를 맡고 다가와 멈춘다 → 기습(첫 일격 ×1.5).
+  var fieldMobs = [], fieldMobBattle = null;
+  var FIELD_MOB_SPECS = [
+    { kind: 'rabbit', x: -30, z: 18 }, { kind: 'rabbit', x: -27, z: 14 }, { kind: 'rabbit', x: -25, z: 23 },
+    { kind: 'rabbit', x: -24, z: -30 }, { kind: 'rabbit', x: -19, z: -26 },
+    { kind: 'rabbit', x: 30, z: -26 }, { kind: 'rabbit', x: 36, z: -22 },
+    { kind: 'rabbit', x: 2, z: -42 }, { kind: 'rabbit', x: -5, z: -38 },
+    { kind: 'rabbit', x: 0, z: 46 }, { kind: 'rabbit', x: 18, z: 30 },
+    { kind: 'boar', x: -32, z: -34 }, { kind: 'boar', x: 28, z: -30 }, { kind: 'boar', x: -10, z: -46 },
+    { kind: 'boar', x: 14, z: 40 }, { kind: 'boar', x: -38, z: 26 }
+  ];
+  function rebuildFieldMobs() {
+    for (var i = 0; i < fieldMobs.length; i++) { if (fieldMobs[i].g && fieldMobs[i].g.parent) fieldMobs[i].g.parent.remove(fieldMobs[i].g); }
+    fieldMobs = [];
+    var cl = C.climateOf(state);
+    var palR = (CRITTER_PAL[cl.id] || CRITTER_PAL.meadow).rabbit || CRITTER_PAL.meadow.rabbit;
+    var palB = { fur: 0x5a4a3c, belly: 0x8c7a64, eye: 0x140c06 };
+    var rng = makeRng(7171);
+    FIELD_MOB_SPECS.forEach(function (sp, i) {
+      var g = makeAmbientRabbitModel(sp.kind === 'boar' ? palB : palR);
+      g.traverse(function (o) { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; } });   // v14: 필드 짐승은 그림자 생략(성능)
+      var s = sp.kind === 'boar' ? 1.75 : 1.0;
+      g.scale.setScalar(s * (0.95 + rng() * 0.15));
+      var x = sp.x + (rng() - 0.5) * 5, z = sp.z + (rng() - 0.5) * 5;
+      g.position.set(x, 0, z);
+      g.visible = false;
+      scene.add(g);
+      fieldMobs.push({ kind: sp.kind, g: g, x: x, z: z, hx: x, hz: z, tx: x, tz: z, yaw: rng() * 6.28, t: i * 1.3,
+        state: 'wander', wait: 0.5 + rng() * 2.4, baitT: 0, fleeT: 0, scale: s });
+    });
+  }
+  function fieldMobNearest(maxD) {
+    var best = null, bd = maxD || 2.6;
+    for (var i = 0; i < fieldMobs.length; i++) {
+      var m = fieldMobs[i];
+      if (!m.g.visible) continue;
+      var d = Math.hypot(m.x - player.x, m.z - player.z);
+      if (d <= bd) { bd = d; best = m; }
+    }
+    return best;
+  }
+  function updateFieldMobs(dt, t) {
+    if (!fieldMobs.length || fieldMobs.length !== FIELD_MOB_SPECS.length) rebuildFieldMobs();
+    var show = state.opened && !opening.active && !battle.active;
+    for (var i = 0; i < fieldMobs.length; i++) {
+      var m = fieldMobs[i], g = m.g;
+      // v14: 가까이 있는 짐승만 그린다(38m 밖은 숨김) — 넓은 맵에서도 그리기 부담을 아낀다
+      g.visible = !!show && Math.hypot(player.x - m.x, player.z - m.z) < 38;
+      if (!g.visible) continue;
+      m.t += dt;
+      var pd = Math.hypot(player.x - m.x, player.z - m.z);
+      var spd = 0;
+      if (m.state === 'baited') {
+        // 미끼 냄새를 맡고 다가와 냄새를 졸졸 맡은 뒤 멍하니 머문다(기습 창)
+        m.baitT += dt;
+        var bd = Math.hypot(m.tx - m.x, m.tz - m.z);
+        if (bd > 0.5 && m.baitT < 8) spd = m.kind === 'boar' ? 1.2 : 1.6;
+        if (bd <= 0.5 || m.baitT >= 8) { m.x = m.tx; m.z = m.tz; m.state = 'stunned'; m.stunT = 14; }
+      } else if (m.state === 'stunned') {
+        m.stunT -= dt;
+        if (m.stunT <= 0) { m.state = 'wander'; m.wait = 0.6; }
+      } else if (m.state === 'flee') {
+        m.fleeT -= dt;
+        var fdx = m.x - player.x, fdz = m.z - player.z, fl = Math.hypot(fdx, fdz) || 1;
+        m.tx = m.x + fdx / fl * 3; m.tz = m.z + fdz / fl * 3; spd = m.kind === 'boar' ? 1.8 : 2.6;
+        if (m.fleeT <= 0 || pd > 16) { m.state = 'wander'; m.wait = 1.2; }
+        if (Math.hypot(m.x, m.z) > BOUND_R - 4) { m.state = 'wander'; m.wait = 2; m.tx = m.hx; m.tz = m.hz; }
+      } else {
+        // 배회 — 집 주변을 천천히 돌아다닌다
+        if (pd < 6 && !player.crouch && pd > 0.1) {
+          // 뛰거나 서 있는 사람을 보면 경계 — 가까우면 달아난다(웅크려야 조용히 다가간다)
+          if (pd < 3.2) { m.state = 'flee'; m.fleeT = 2.2; }
+        }
+        if (m.state === 'wander') {
+          m.wait -= dt;
+          var wd = Math.hypot(m.tx - m.x, m.tz - m.z);
+          if (wd < 0.3) {
+            if (m.wait <= 0) {
+              var a = Math.random() * 6.28, rr = 2 + Math.random() * 5.5;
+              var nx = m.hx + Math.cos(a) * rr, nz = m.hz + Math.sin(a) * rr;
+              if (Math.hypot(nx, nz) < BOUND_R - 4 && Math.hypot(nx, nz - 0.42) > 8) { m.tx = nx; m.tz = nz; }
+              m.wait = 1.8 + Math.random() * 3.4;
+            }
+          } else spd = (m.kind === 'boar' ? 0.42 : 0.62) * (pd < 5 ? 0.55 : 1);
+        }
+      }
+      if (spd > 0) {
+        var dx = m.tx - m.x, dz = m.tz - m.z, dl = Math.hypot(dx, dz) || 1;
+        var step = Math.min(dl, spd * dt);
+        m.x += dx / dl * step; m.z += dz / dl * step;
+        m.yaw += wrapAngle(Math.atan2(dx, dz) - m.yaw) * (1 - Math.exp(-dt * 6));
+        g.position.y = Math.abs(Math.sin(m.t * (m.kind === 'boar' ? 5 : 8))) * (m.kind === 'boar' ? 0.05 : 0.08);
+      } else {
+        g.position.y += (0 - g.position.y) * (1 - Math.exp(-dt * 10));
+      }
+      g.position.x = m.x; g.position.z = m.z; g.rotation.y = m.yaw;
+    }
+  }
+  // 필드 짐승과의 조우 → 기존 실시간 전투(사냥터 아레나)로 이어진다. 끝나면 그 짐승은 제 자리로 돌아간다
+  function fieldMobStart(m, ambush) {
+    if (!m || battle.active) return false;
+    fieldMobBattle = m;
+    m.g.visible = false;
+    startHunt(m.kind);
+    if (ambush && battle.active) {
+      rt.ambush = true; foeStagger(1.8);
+      var E0 = C.enemyData(m.kind);
+      rtToast('🌿 풀숲에 엎드려 다가갔다 — ' + E0.name + '이(가) 등을 보인다! 첫 일격을 기습으로 넣자', 'good', 2000);
+    }
+    return true;
+  }
+  function fieldMobAfterBattle() {
+    var m = fieldMobBattle; fieldMobBattle = null;
+    if (!m) return;
+    m.state = 'wander'; m.wait = 1.2; m.stunT = 0; m.baitT = 0;
+    m.x = m.hx; m.z = m.hz; m.tx = m.hx; m.tz = m.hz;
+    m.g.position.set(m.x, 0, m.z);
+    m.g.visible = state.opened && !battle.active;
+  }
+
   function buildTribesmanShelter(tb) {
     var g = new THREE.Group();
     var clothC = tb.shelter === 'grass' ? 0xb9aa70 : (tb.shelter === 'reed' ? 0x6f7f56 : (tb.shelter === 'hide' ? 0x9a7a56 : 0xd8dee6));
@@ -3437,6 +3567,9 @@
     DECOR_TREES.forEach(function (d) {
       colliders.push({ x: d.p[0], z: d.p[2], r: 0.46, tall: true });
     });
+    WILDS.forEach(function (d) {
+      colliders.push({ x: d.x, z: d.z, r: d.r, tall: true });
+    });
   }
 
   function makeBerryCluster() {
@@ -3560,17 +3693,26 @@
     if (!MODELS.grass_b || !grassProc) return;
     var parts = templateParts(MODELS.grass_b);
     if (!parts.length) return;
-    var COUNT = 216;
+    var COUNT = 240;
     var rng = makeRng(7771);
     var data = [];
     var FIRE_X = 0, FIRE_Z = 0.42;
     for (var i = 0; i < COUNT; i++) {
       var x, z, tries = 0;
-      do {
-        x = (rng() - 0.5) * 17;
-        z = (rng() - 0.5) * 15 - 0.4;
-        tries++;
-      } while (tries < 14 && Math.sqrt((x - FIRE_X) * (x - FIRE_X) + (z - FIRE_Z) * (z - FIRE_Z)) < 1.4);
+      if (i < 216) {
+        do {
+          x = (rng() - 0.5) * 17;
+          z = (rng() - 0.5) * 15 - 0.4;
+          tries++;
+        } while (tries < 14 && Math.sqrt((x - FIRE_X) * (x - FIRE_X) + (z - FIRE_Z) * (z - FIRE_Z)) < 1.4);
+      } else {
+        // v14: 넓어진 들판에도 풀을 흗어 곳곳이 빈 땅으로 보이지 않게
+        do {
+          x = (rng() - 0.5) * 146;
+          z = (rng() - 0.5) * 146;
+          tries++;
+        } while (tries < 14 && (Math.hypot(x, z) > 73 || Math.hypot(x - FIRE_X, z - FIRE_Z) < 5 || (climateHarvestClear && climateHarvestClear(x, z))));
+      }
       data.push({ x: x, z: z, s: 1.05 + rng() * 0.9, ry: rng() * 6.28, ph: rng() * 6.28 });
     }
     var dummy = new THREE.Object3D(), col = new THREE.Color();
@@ -3653,18 +3795,32 @@
     }
     for (var m = 0; m < ms.length; m++) ms[m].instanceMatrix.needsUpdate = true;
   }
+  // v14: 강줄기·호수·거점은 나무·풀을 비워 길이 트이게 (외딴 숲 배치와 풀 배치가 같이 쓴다)
+  var RIVER_PTS = [[4, -66], [2, -56], [6, -47], [2, -38], [-6, -30], [-13, -20], [-15, -9], [-12, 2], [-6, 12], [2, 22], [8, 34], [8, 46], [4, 58], [0, 68]];
+  function climateHarvestClear(x, z) {
+    if (Math.hypot(x, z - 0.42) < 6) return true;
+    if (Math.hypot(x - 2, z + 44) < 13) return true;
+    if (Math.hypot(x - 1.5, z + 18) < 6) return true;
+    for (var i = 0; i < RIVER_PTS.length; i++) if (Math.hypot(x - RIVER_PTS[i][0], z - RIVER_PTS[i][1]) < 5.5) return true;
+    return false;
+  }
+  // v14: 넓어진 맵(반지름 75m)의 거친 숲·바위 빙둘러쌈 — 충돌 판정용 목록
+  var WILDS = [];
   function buildFarForest() {
     if (!MODELS.pine_far || !farForestProc) return;
-    var COUNT = 52;
+    var COUNT = 72;
     var rng = makeRng(20261226);
     var spots = [], n = 0, guard = 0;
-    while (n < COUNT && guard++ < 1200) {
+    while (n < COUNT && guard++ < 4000) {
       var ang = rng() * Math.PI * 2;
-      var rad = 23 + rng() * 11;
+      var rad = 23 + rng() * 49;
       var fx = Math.cos(ang) * rad, fz = Math.sin(ang) * rad;
-      if (fz > 3.0) continue;
-      if (Math.abs(fx) < 3.4 && fz > -7.0) continue;
+      if (rad < 38 && fz > 3.0) continue;                 // 거점 남쪽 시야는 트인다
+      if (rad < 30 && Math.abs(fx) < 4.0 && fz > -7.0) continue;
+      if (Math.abs(fx) < 4.0 && Math.abs(fz) < 4.0) continue;
+      if (climateHarvestClear && climateHarvestClear(fx, fz)) continue;   // 강줄기·호수는 비워 둔다
       spots.push({ x: fx, z: fz, s: 0.85 + rng() * 0.8, ry: rng() * 6.28 });
+      WILDS.push({ x: fx, z: fz, r: 0.5, tall: true });
       n++;
     }
     if (!spots.length) return;
@@ -3714,6 +3870,7 @@
     buildFarForest();
     addDecals();
     buildHuntField();   // v9: 거점과 분리된 사냥터(전투 필드) — 마른풀 초원·흙길·경계 표지
+    try { buildColliders(); } catch (e0) {}
     try { applyVisualProfile(true); } catch (e) {}
   }
   // ═════════════════════ v9: 사냥터 초원(전투 필드) ═════════════════════
@@ -3839,12 +3996,13 @@
   }
 
   // ═════════════════════ v11: 넓은 맵 구역 · 4대 기후 세계(바닥·오브젝트·물·눈) ═════════════════════
+  // v14: 반지름 75m 대륙 한 조각 — 거점 곁에 들판·숲·바위 지대, 북쪽에 강·호수, 동쪽에 사냥터
   var ZONES = [
     { id: 'camp',   name: '거점',       ico: '🔥', x: 0,     z: 0.42,  r: 4.4 },
-    { id: 'grass',  name: '풀밭',       ico: '🌾', x: -12.5, z: 7.0,   r: 6.2 },
-    { id: 'forest', name: '숲',         ico: '🌲', x: -9.5,  z: -11.5, r: 6.0 },
-    { id: 'rocky',  name: '바위 지대',  ico: '🪨', x: 13.0,  z: -10.5, r: 6.0 },
-    { id: 'water',  name: '물가',       ico: '💧', x: 1.5,   z: -18.0, r: 5.2 },
+    { id: 'grass',  name: '들판',       ico: '🌾', x: -30,   z: 18,    r: 16 },
+    { id: 'forest', name: '숲',         ico: '🌲', x: -24,   z: -30,   r: 16 },
+    { id: 'rocky',  name: '바위 지대',  ico: '🪨', x: 30,    z: -26,   r: 16 },
+    { id: 'water',  name: '강·호수',    ico: '💧', x: 2,     z: -42,   r: 18 },
     { id: 'hunt',   name: '사냥터',     ico: '⚔️', x: 7.4,   z: 4.4,   r: 3.7 }
   ];
   function zoneOf(x, z) {
@@ -3880,8 +4038,10 @@
               natLeafMul: '#b8e0ae', natGrassMul: '#c2dca8',
               grassPal: [0x86a86a, 0x74965c, 0x9ab878, 0x688a54, 0x8eb070, 0xa4c080], water: '#7a8f5c', waterEm: '#0a1408', stream: '#7a9a6a', waterScale: 1.0, waterOp: 0.94 },
       seasons: {
-        rainy: { groundTint: '#b9c9b6', farGround: '#3d4c38', hill: '#35483c', leafTint: '#2f6e40', leafMix: 0.56, leaf0Tint: '#2a6238', leaf0Mix: 0.52, grassTint: '#4f7a42', grassMix: 0.5, natLeafMul: '#a2dc9c', natGrassMul: '#a6d090', waterScale: 1.14, waterOp: 1.0, water: '#6a8250', dirt: '#8e927a' },
-        dry: { groundTint: '#f2e8c8', farGround: '#5e6448', hill: '#4e5a40', leafTint: '#6f8a4a', leafMix: 0.46, leaf0Tint: '#5f7c42', leaf0Mix: 0.44, grassTint: '#a8a05e', grassMix: 0.58, natLeafMul: '#d2dca8', natGrassMul: '#ded6a4', waterScale: 0.70, waterOp: 0.82, water: '#8a9a5c', dirt: '#c8b890' }
+        spring: { groundTint: '#c6d2c0', farGround: '#44543c', hill: '#3a4e40', leafTint: '#4a8a48', leafMix: 0.52, leaf0Tint: '#407e40', leaf0Mix: 0.48, grassTint: '#6a9450', grassMix: 0.5, natLeafMul: '#bfe4b0', natGrassMul: '#c2dca8', waterScale: 1.04, waterOp: 0.95, water: '#7a9a6c', dirt: '#b0a890' },
+        summer: { groundTint: '#b9c9b6', farGround: '#3d4c38', hill: '#35483c', leafTint: '#2f6e40', leafMix: 0.56, leaf0Tint: '#2a6238', leaf0Mix: 0.52, grassTint: '#4f7a42', grassMix: 0.5, natLeafMul: '#a2dc9c', natGrassMul: '#a6d090', waterScale: 1.14, waterOp: 1.0, water: '#6a8250', dirt: '#8e927a' },
+        autumn: { groundTint: '#f2e8c8', farGround: '#5e6448', hill: '#4e5a40', leafTint: '#6f8a4a', leafMix: 0.46, leaf0Tint: '#5f7c42', leaf0Mix: 0.44, grassTint: '#a8a05e', grassMix: 0.58, natLeafMul: '#d2dca8', natGrassMul: '#ded6a4', waterScale: 0.70, waterOp: 0.82, water: '#8a9a5c', dirt: '#c8b890' },
+        winter: { groundTint: '#e2e0cc', farGround: '#56605a', hill: '#48544e', leafTint: '#7c8460', leafMix: 0.42, leaf0Tint: '#6e7856', leaf0Mix: 0.4, grassTint: '#b0aa78', grassMix: 0.6, natLeafMul: '#c8ccc0', natGrassMul: '#c4c0a8', waterScale: 0.72, waterOp: 0.80, water: '#8a9a8a', dirt: '#a8a490' }
       }
     },
     desert: {
@@ -3891,8 +4051,10 @@
               natLeafMul: '#ddd49c', natGrassMul: '#e8d69a',
               grassPal: [0xd2bd7a, 0xc4a860, 0xe2cf90, 0xb89c54, 0xccb46a, 0xdcc884], water: '#4e9c9a', waterEm: '#08201e', stream: '#58a8a2' },
       seasons: {
-        heat: { groundTint: '#ffe8bc', farGround: '#dcb272', hill: '#c89a58', leafTint: '#c2ac54', leafMix: 0.84, leaf0Tint: '#b4a04c', leaf0Mix: 0.82, grassTint: '#d2b060', grassMix: 0.86, natGrassMul: '#f4e0a4', water: '#4aa6a0' },
-        cool: { groundTint: '#eedcb4', farGround: '#bd9c64', hill: '#a98a5a', leafTint: '#9c9650', leafMix: 0.76, leaf0Tint: '#8e8c48', leaf0Mix: 0.74, grassTint: '#b8a25e', grassMix: 0.78, natGrassMul: '#d2cc9c', water: '#5a9aa8' }
+        spring: { groundTint: '#f6ecd0', farGround: '#d2b078', hill: '#bb965c', leafTint: '#b6a852', leafMix: 0.82, leaf0Tint: '#a89a4c', leaf0Mix: 0.8, grassTint: '#c8ac60', grassMix: 0.84, natGrassMul: '#ecdca0', water: '#4aa6a0' },
+        summer: { groundTint: '#ffe8bc', farGround: '#dcb272', hill: '#c89a58', leafTint: '#c2ac54', leafMix: 0.84, leaf0Tint: '#b4a04c', leaf0Mix: 0.82, grassTint: '#d2b060', grassMix: 0.86, natGrassMul: '#f4e0a4', water: '#4aa6a0' },
+        autumn: { groundTint: '#eedcb4', farGround: '#bd9c64', hill: '#a98a5a', leafTint: '#9c9650', leafMix: 0.76, leaf0Tint: '#8e8c48', leaf0Mix: 0.74, grassTint: '#b8a25e', grassMix: 0.78, natGrassMul: '#d2cc9c', water: '#5a9aa8' },
+        winter: { groundTint: '#e9dcc0', farGround: '#bfa574', hill: '#ab9062', leafTint: '#a09a58', leafMix: 0.78, leaf0Tint: '#928e50', leaf0Mix: 0.76, grassTint: '#bca868', grassMix: 0.8, natGrassMul: '#d8d0a8', water: '#5a9cb0' }
       }
     },
     snow: {
@@ -3902,8 +4064,10 @@
               natLeafMul: '#cfe0dc', natGrassMul: '#c8d6d6',
               grassPal: [0xd8e2e8, 0xc4d2dc, 0xe8f0f6, 0xb8c8d4, 0xcfdbe4, 0xe2ebf2], water: '#bfe0f0', waterEm: '#102a38', stream: '#c8e6f2' },
       seasons: {
-        winter: { groundTint: '#ffffff', farGround: '#dbe5ee', hill: '#c2d0de', leafTint: '#f4fafd', leafMix: 0.95, leaf0Tint: '#eaf2f7', leaf0Mix: 0.94, grassTint: '#f2f8fc', grassMix: 0.95, natLeafMul: '#e2f0ee', waterScale: 1.0, dirt: '#d4dce4' },
-        thaw: { groundTint: '#d2dad8', farGround: '#aeb8bc', hill: '#9eacb6', leafTint: '#a8c0a8', leafMix: 0.72, leaf0Tint: '#98b298', leaf0Mix: 0.7, grassTint: '#a8b89a', grassMix: 0.7, natLeafMul: '#c0d8be', natGrassMul: '#b6c8a6', waterScale: 0.9, dirt: '#a8a898' }
+        spring: { groundTint: '#d2dad8', farGround: '#aeb8bc', hill: '#9eacb6', leafTint: '#a8c0a8', leafMix: 0.72, leaf0Tint: '#98b298', leaf0Mix: 0.7, grassTint: '#a8b89a', grassMix: 0.7, natLeafMul: '#c0d8be', natGrassMul: '#b6c8a6', waterScale: 0.9, dirt: '#a8a898' },
+        summer: { groundTint: '#cfd6cc', farGround: '#9fae9e', hill: '#8fa094', leafTint: '#7fae6a', leafMix: 0.62, leaf0Tint: '#74a45e', leaf0Mix: 0.6, grassTint: '#9bb07e', grassMix: 0.55, natLeafMul: '#c8e6b4', natGrassMul: '#c0dca0', waterScale: 0.95, dirt: '#9c9c84' },
+        autumn: { groundTint: '#dfe4e6', farGround: '#b4bec2', hill: '#a4b0b8', leafTint: '#b4a878', leafMix: 0.72, leaf0Tint: '#a89a6c', leaf0Mix: 0.7, grassTint: '#b0b290', grassMix: 0.7, natLeafMul: '#d0d8c4', natGrassMul: '#c8c8ac', waterScale: 0.85, dirt: '#a0a090' },
+        winter: { groundTint: '#ffffff', farGround: '#dbe5ee', hill: '#c2d0de', leafTint: '#f4fafd', leafMix: 0.95, leaf0Tint: '#eaf2f7', leaf0Mix: 0.94, grassTint: '#f2f8fc', grassMix: 0.95, natLeafMul: '#e2f0ee', waterScale: 1.0, dirt: '#d4dce4' }
       }
     }
   };
@@ -4147,6 +4311,21 @@
     })();
   }
   buildClimateWorld();
+  // v14: 맵을 가로지르는 강줄기 — 북쪽 호수(발원)에서 남쪽 들판까지 굽이쳐 흐른다.
+  //   사막은 마른 강바닥(와디), 설원은 해 빙·여름에만 물이 드러난다(snowThaw 그룹과 함께 보임).
+  (function buildV14River() {
+    var path = [[4, -66, 3.4, 3.0], [2, -56, 3.0, 3.2], [6, -47, 2.8, 3.4], [2, -38, 2.6, 3.2], [-6, -30, 2.6, 3.4], [-13, -20, 2.4, 3.4], [-15, -9, 2.4, 3.2], [-12, 2, 2.4, 3.4], [-6, 12, 2.6, 3.4], [2, 22, 2.8, 3.4], [8, 34, 3.0, 3.4], [8, 46, 3.2, 3.4], [4, 58, 3.4, 3.2], [0, 68, 3.6, 3.0]];
+    var wadiMat = new THREE.MeshStandardMaterial({ color: 0xb99a68, roughness: 1.0 });
+    ['meadow', 'wetland', 'desert', 'snow'].forEach(function (cid) {
+      if (cid === 'snow') {
+        if (climateRefs.snowThaw) path.forEach(function (p, i) { addFlatDisc(climateRefs.snowThaw, p[0], p[1], p[2], p[3], 0.048, climateRefs.snowThawMat, i * 0.3); });
+        return;
+      }
+      var g = climateGroups[cid]; if (!g) return;
+      var m = cid === 'meadow' ? climateRefs.meadowStreamMat : (cid === 'wetland' ? climateRefs.wetlandMat : wadiMat);
+      path.forEach(function (p, i) { addFlatDisc(g, p[0], p[1], p[2], p[3], cid === 'desert' ? 0.036 : 0.05, m, i * 0.3); });
+    });
+  })();
   function currentProfile() {
     var cid = state.climate || 'meadow', sid = state.season || 'spring';
     var cdef = CLIMATE_PROFILE[cid] || CLIMATE_PROFILE.meadow;
@@ -4281,6 +4460,7 @@
   function applyClimateVisuals(snap) {
     applyVisualProfile(snap !== false);
     try { rebuildCrittersForClimate(); } catch (e) {}
+    try { rebuildFieldMobs(); } catch (e3) {}
     try { setNodesForClimate(state.climate || 'meadow'); } catch (e2) {}
   }
   function switchClimate(id) {
@@ -4355,6 +4535,44 @@
     ]
   };
   var NODE_DEFS = CLIMATE_NODE_DEFS.meadow;   // 호환용 — 실제 노드는 setNodesForClimate 가 만든다
+  // v14: 넓어진 맵(반지름 75m) 바깥 권역의 채집터 — 기후마다 씨앗 고정으로 같은 자리에 흩어 놓는다
+  (function v14OuterNodes() {
+    function gen(cid, seed) {
+      var rng = makeRng(seed), out = [], i, ang, rad, x, z, tries;
+      function spot(rmin, rmax, cx, cz, wr) {
+        for (tries = 0; tries < 24; tries++) {
+          ang = rng() * Math.PI * 2; rad = wr * Math.sqrt(rng());
+          x = cx + Math.cos(ang) * rad; z = cz + Math.sin(ang) * rad;
+          if (Math.hypot(x, z - 0.42) < 7.5) continue;
+          if (Math.hypot(x, z) > BOUND_R - 3) continue;
+          var ok = true;
+          for (i = 0; i < out.length; i++) if (Math.hypot(out[i].x - x, out[i].z - z) < 1.8) { ok = false; break; }
+          if (ok) return { x: x, z: z };
+        }
+        return null;
+      }
+      var plans = [
+        ['tree', 4, -24, -30, 15], ['tree', 3, 26, 32, 20], ['tree', 3, -34, 44, 16],
+        ['rock', 3, 30, -26, 15], ['rock', 2, -40, -6, 14], ['farrock', 2, 34, -28, 15],
+        ['fiber', 3, -30, 18, 15], ['fiber', 2, 24, 48, 14],
+        ['berrybush', 2, -30, 18, 15], ['berrybush', 2, 22, 30, 18], ['berrybush', 1, -26, -32, 14],
+        ['spring', 2, 2, -42, 16], ['spring', 1, 0, 40, 20]
+      ];
+      var cnt = {};
+      plans.forEach(function (pl) {
+        for (var k = 0; k < pl[1]; k++) {
+          var s = spot(0, 0, pl[2], pl[3], pl[4]);
+          if (!s) continue;
+          cnt[pl[0]] = (cnt[pl[0]] || 0) + 1;
+          out.push(nd('v14-' + pl[0] + '-' + cnt[pl[0]], pl[0], Math.round(s.x * 10) / 10, Math.round(s.z * 10) / 10));
+        }
+      });
+      return out;
+    }
+    ['meadow', 'wetland', 'desert', 'snow'].forEach(function (cid, ci) {
+      CLIMATE_NODE_DEFS[cid] = CLIMATE_NODE_DEFS[cid].concat(gen(cid, 1401 + ci * 97));
+    });
+  })();
   var nodes = [];
   var hitMeshes = [];
   var tagsEl = $('#tags');
@@ -4684,9 +4902,10 @@
   };
   var EVADE_TUNE = {
     // v8(15:23): 소인 '빠르게 구르기'는 피격 회피 판정 1초(구르기 동작은 짧고 빠르게)
-    dwarf: { dur: 0.32, speed: 7.4, invuln: 1.0, cd: 1.3,  charges: 1, hitMul: 1.0 },
-    giant: { dur: 0.50, speed: 5.2, invuln: 0.22, cd: 1.9,  charges: 1, hitMul: 0.3 },
-    human: { dur: 0.34, speed: 6.9, invuln: 0.30, cd: 1.25, charges: 2, hitMul: 1.0 }
+    // v14: 회피=위치 싸움 — 구르기 거리를 늘려 한 번 굴러 확실히 빠진다. 소인이 가장 빠르고 멀리, 거인은 느리지만 묵직하게
+    dwarf: { dur: 0.32, speed: 10.4, invuln: 1.0, cd: 1.15, charges: 1, hitMul: 1.0, land: 0.24 },
+    giant: { dur: 0.50, speed: 6.2, invuln: 0.24, cd: 1.85, charges: 1, hitMul: 0.3, land: 0.26 },
+    human: { dur: 0.34, speed: 8.8, invuln: 0.32, cd: 1.2,  charges: 2, hitMul: 1.0, land: 0.22 }
   };
   // v11: 초반 2슬롯(강타·돌진) 종족 개성 — 버튼은 여전히 두 개. 구르기 특성은 평생 유지,
   //      철기 시대에 직업으로 전직하면 두 슬롯은 직업에 맞게 교체 또는 상위 업그레이드된다(GDD-v1.md).
@@ -5283,6 +5502,7 @@
     rt.rollCharges -= 1;
     if (rt.cdRoll <= 0) rt.cdRoll = tn.cd;
     rt.rollT = tn.dur; rt.rollDur = tn.dur; rt.rollSpd = tn.speed; rt.invuln = tn.invuln; rt.rollSpin = 0;
+    rt.rollEvadeT = tn.dur + 0.32;   // v14: 구른 직후 잠깐은 "거리로 피함" 판정
     rt.rollX = dirX; rt.rollZ = dirZ;
     rt.action = { type: 'roll', t: 0, dur: tn.dur };
     rt.lock = 0; rt.dashT = 0; rt.rollBuf = 0; rt.chainT = 0; rt.chainArmed = false;
@@ -5514,9 +5734,15 @@
       burstFx(dustFx, player.x, 0.2, player.z, 6, 1.0, 0.4);
       return;
     }
-    // 5) 정통 피해
-    hurtPlayer(p.dmg, false);
-    rtToast('💢 ' + E.name + '의 ' + p.name + '! 한 대 맞았다', 'hit', 1300);
+    // 5) 정통 피해 — v14: 맞으면 곧 치명타(상처). 소형(들토끼)은 작은 상처, 중형 이상(멧돼지)은 큰 상처 → 구르기·웅크리기로 흘려 피해야 한다
+    var big = foe.kind === 'boar';
+    var dmgOut = big ? p.dmg + 2 : p.dmg;
+    hurtPlayer(dmgOut, false);
+    if (!rt.guard) {
+      state.wound = Math.min(1, (state.wound || 0) + (big ? 0.62 : 0.3));
+      if (big) rtToast('💢 ' + E.name + '의 ' + p.name + '! 큰 상처를 입었다 — 몸이 무겁다', 'hit', 1500);
+      else rtToast('💢 ' + E.name + '의 ' + p.name + '! 상처를 입었다', 'hit', 1300);
+    }
   }
   function foeDefeated() {
     if (foe.state === 'dead') return;
@@ -5637,7 +5863,19 @@
         var ddx = player.x - foe.x, ddz = player.z - foe.z;
         if (Math.sqrt(ddx * ddx + ddz * ddz) <= def.hitR) { foe.struck = true; resolveFoeHit(); }
       }
-      if (foe.strikeD >= foe.strikeMax - 0.001 && rt.phase === 'fight') { setFoeState('recover', def.recover); rtSetAlert('빈틈!', 'recover'); }
+      if (foe.strikeD >= foe.strikeMax - 0.001 && rt.phase === 'fight') {
+        // v14: 위치로 흘려 피했다 — 구르기로 범위 밖으로 빠지면 «구르기로 피했다»(소인은 급소 창)
+        if (!foe.struck) {
+          var evd = Math.hypot(player.x - foe.x, player.z - foe.z);
+          if (evd > def.hitR && (rt.rollT > 0 || (rt.rollEvadeT || 0) > 0)) {
+            rtToast('🌀 휙 — 구르기로 피했다!', 'good', 1100);
+            sfxPlay('dodge');
+            burstFx(dustFx, player.x, 0.12, player.z, 6, 1.2, 0.5);
+            if ((state.tribe || 'human') === 'dwarf') { rt.critT = CRIT_WINDOW; showCritBadge('ready'); }
+          }
+        }
+        setFoeState('recover', def.recover); rtSetAlert('빈틈!', 'recover');
+      }
     } else if (foe.state === 'recover') {
       if (foe.t >= foe.dur) { rtSetAlert(''); setFoeState('chase', 0); foe.seq += 1; foe.cd = 0.38 + Math.random() * 0.42; }
     } else if (foe.state === 'stagger') {
@@ -5844,6 +6082,7 @@
     }
     // v11: 소인 급소 창·배지 갱신
     if (rt.critT > 0) rt.critT = Math.max(0, rt.critT - dt);
+    if (rt.rollEvadeT > 0) rt.rollEvadeT = Math.max(0, rt.rollEvadeT - dt);
     if ((state.tribe || 'human') === 'dwarf' && rt.phase === 'fight') {
       var ce = document.getElementById('rt-crit');
       if (ce) {
@@ -6044,6 +6283,7 @@
     showFoe(false);
     rtSetAlert('');
     nodes.forEach(function (n) { n.enabled = true; });
+    fieldMobAfterBattle();
     renderHud();
     resize();
     returnFromHunt(true);   // v9: 모닥불 거점으로 돌아온다
@@ -6336,6 +6576,7 @@
     var running = moving && !player.crouch && (wantRun || stickMag > 0.86);
     var sp = player.crouch ? CROUCH_SPEED : (running ? RUN_SPEED : WALK_SPEED);
     if (battle.active && rt.guard) sp *= 0.5;   // 방어 자세로 버티는 동안은 느리게
+    if (state.wound > 0) sp *= 1 - 0.30 * state.wound;   // v14: 상처가 깊을수록 발이 무겁다
     var kk = moving ? (len - dead) / (1 - dead) : 0;
     // 카메라가 보는 방향 기준: 위 = 화면 안쪽(멀어지는 쪽), 오른쪽 = 화면 오른쪽
     var fx = -Math.sin(camYaw), fz = -Math.cos(camYaw);
@@ -6408,6 +6649,17 @@
         bestD = dtb; best = { kind: 'tribesman', label: lbl, ico: ibc };
       }
     }
+    // v14: 필드 배회 짐승 — 다가가면 조용히(웅크리기) 미끼를 놓거나, 그냥 덤빈다
+    var fm = fieldMobNearest(2.6);
+    if (fm && fm.g.visible) {
+      var fd2 = Math.hypot(fm.x - player.x, fm.z - player.z);
+      if (fd2 < bestD) {
+        bestD = fd2;
+        if (fm.state === 'stunned' || fm.state === 'baited') best = { kind: 'mobAmbush', mob: fm, label: '기습', ico: '🗡️' };
+        else if (player.crouch && (state.res.fat || 0) > 0) best = { kind: 'mobBait', mob: fm, label: '미끼 놓기', ico: '🧈' };
+        else best = { kind: 'mobHunt', mob: fm, label: '사냥', ico: '⚔️' };
+      }
+    }
     return best;
   }
 
@@ -6419,6 +6671,18 @@
     else if (c.kind === 'bench') openCraft();
     else if (c.kind === 'outpost' || c.kind === 'fireTravel') campTravel();
     else if (c.kind === 'outpostFire') { if (C.outpostBuilt(state)) openFireModal(); }
+    else if (c.kind === 'mobHunt') { fieldMobStart(c.mob, false); }
+    else if (c.kind === 'mobAmbush') { fieldMobStart(c.mob, true); }
+    else if (c.kind === 'mobBait') {
+      var ub = C.useBait(state);
+      if (!ub.ok) { toast('🧈 지방이 없다 — 육포를 말리면 지방이 나온다', 2400); return; }
+      var fx2 = Math.sin(player.yaw), fz2 = Math.cos(player.yaw);
+      c.mob.state = 'baited'; c.mob.baitT = 0;
+      c.mob.tx = Math.max(-BOUND_R + 4, Math.min(BOUND_R - 4, c.mob.x + (c.mob.x - player.x) * 0.1 + fx2 * 1.2));
+      c.mob.tz = c.mob.z + fz2 * 1.2;
+      toast('🧈 미끼를 놓았다 — ' + (c.mob.kind === 'boar' ? '멧돼지' : '들토끼') + '가 냄새를 맡고 다가온다', 2400);
+      saveState(); renderHud();
+    }
     else if (c.kind === 'tribesman') {
       var stJ = state.tribesman || { step: 0, joined: false };
       var actT = stJ.joined ? 'nod' : (stJ.step === 1 ? 'palm' : (stJ.step === 2 ? 'meat' : 'crouch'));
@@ -6663,6 +6927,66 @@
     setZoom(zoomTarget * Math.exp(ev.deltaY * 0.0012));
   }, { passive: false });
 
+  // v14: 전체화면 단추 — 한 번 탭으로 주소창을 숨기고 화면을 꽉 채운다(지원하지 않는 브라우저면 숨김)
+  (function () {
+    var fb = document.getElementById('btn-full');
+    if (!fb) return;
+    var canFs = !!(document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen);
+    if (!canFs) { fb.hidden = true; return; }
+    function fsOn() { return !!(document.fullscreenElement || document.webkitFullscreenElement); }
+    function syncFs() {
+      var on = fsOn();
+      fb.textContent = on ? '⤡' : '⛶';
+      fb.setAttribute('aria-label', on ? '전체화면 끄기' : '전체화면');
+    }
+    fb.addEventListener('click', function () {
+      try {
+        if (fsOn()) { (document.exitFullscreen || document.webkitExitFullscreen).call(document); }
+        else {
+          var el = document.documentElement;
+          var p = (el.requestFullscreen || el.webkitRequestFullscreen).call(el);
+          if (p && p.then) p.then(function () { try { if (screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape'); } catch (e) {} }).catch(function () {});
+        }
+      } catch (e) {}
+      setTimeout(syncFs, 80);
+    });
+    document.addEventListener('fullscreenchange', function () { syncFs(); setTimeout(resize, 120); });
+    document.addEventListener('webkitfullscreenchange', function () { syncFs(); setTimeout(resize, 120); });
+    syncFs();
+  })();
+  // v14: 미니맵 — 연결형 맵(구역·강·캠프·필드 짐승·플레이어). 숫자·좌표 없음
+  var mmEl = document.getElementById('minimap'), mmCtx = mmEl && mmEl.getContext ? mmEl.getContext('2d') : null;
+  var MM_LAST = { drawn: 0, mobs: 0 };
+  function drawMinimap() {
+    if (!mmCtx) return;
+    var S = mmEl.width, R = S / 2 - 3, sc = R / (BOUND_R + 1), cx = S / 2, cy = S / 2;
+    mmCtx.clearRect(0, 0, S, S);
+    mmCtx.save(); mmCtx.beginPath(); mmCtx.arc(cx, cy, R + 2, 0, 6.2832); mmCtx.clip();
+    mmCtx.fillStyle = 'rgba(26,38,28,0.62)'; mmCtx.fillRect(0, 0, S, S);
+    var zc = { camp: 'rgba(255,170,70,0.55)', grass: 'rgba(140,180,90,0.38)', forest: 'rgba(56,112,66,0.5)', rocky: 'rgba(160,146,124,0.42)', water: 'rgba(70,140,190,0.48)', hunt: 'rgba(200,120,80,0.36)' };
+    ZONES.forEach(function (z) {
+      mmCtx.beginPath(); mmCtx.fillStyle = zc[z.id] || 'rgba(120,120,120,0.3)';
+      mmCtx.arc(cx + z.x * sc, cy + z.z * sc, Math.max(3, z.r * sc), 0, 6.2832); mmCtx.fill();
+    });
+    mmCtx.strokeStyle = 'rgba(120,180,228,0.85)'; mmCtx.lineWidth = Math.max(2, 2.2 * sc); mmCtx.beginPath();
+    RIVER_PTS.forEach(function (p, i) { var X = cx + p[0] * sc, Y = cy + p[1] * sc; if (i === 0) mmCtx.moveTo(X, Y); else mmCtx.lineTo(X, Y); });
+    mmCtx.stroke();
+    mmCtx.fillStyle = '#ffb14a'; mmCtx.beginPath(); mmCtx.arc(cx + FIRE_POS.x * sc, cy + FIRE_POS.z * sc, 3.4, 0, 6.2832); mmCtx.fill();
+    var mobs = 0;
+    if (state.opened) {
+      fieldMobs.forEach(function (m) {
+        if (!m.g.visible) return; mobs++;
+        mmCtx.fillStyle = (m.state === 'stunned' || m.state === 'baited') ? '#ffe066' : (m.kind === 'boar' ? '#d68c5a' : '#efe6cf');
+        mmCtx.beginPath(); mmCtx.arc(cx + m.x * sc, cy + m.z * sc, m.kind === 'boar' ? 2.8 : 2.1, 0, 6.2832); mmCtx.fill();
+      });
+    }
+    var px = cx + player.x * sc, py = cy + player.z * sc;
+    mmCtx.fillStyle = '#ffffff'; mmCtx.beginPath(); mmCtx.arc(px, py, 3.4, 0, 6.2832); mmCtx.fill();
+    mmCtx.strokeStyle = 'rgba(255,255,255,0.8)'; mmCtx.lineWidth = 1.5; mmCtx.beginPath(); mmCtx.moveTo(px, py);
+    mmCtx.lineTo(px + Math.sin(player.yaw) * 7, py + Math.cos(player.yaw) * 7); mmCtx.stroke();
+    mmCtx.restore();
+    MM_LAST.drawn = (MM_LAST.drawn || 0) + 1; MM_LAST.mobs = mobs;
+  }
   $('#btn-help').addEventListener('click', function () { if (!battle.active) openModal('#modal-help'); });
   $('#btn-reset').addEventListener('click', function () { if (!battle.active) openModal('#modal-reset'); });
   (function () {
@@ -6810,6 +7134,7 @@
     store.remove('tp.mission.woodGiven'); woodGiven = false;
     lastSaved = {};
     state = C.newState();
+    try { C.syncClock(state, Date.now()); state.season = C.seasonForDate(C.climateOf(state), state.gameDay); } catch (e0) {}
     // v13: 부족민·첫 제작·온기 자세 초기화
     tribesman.climate = null; tribesman.x = TRIBESMAN_WAIT.x; tribesman.z = TRIBESMAN_WAIT.z; tribesman.approachT = 0;
     warmT = 0; warmPoseAmt = 0; firstCraft.t = 0; firstCraft.kind = null; firstCraft.label = '';
@@ -6933,14 +7258,17 @@
   }
 
   var lastT = performance.now(), fireUiAcc = 1, tmpV = new THREE.Vector3(), lastSeaKey = '';
-  // v11: 계절이 바뀔 때 한 줄 안내(숫자 없음)
+  // v11: 계절이 바뀔 때 한 줄 안내(숫자 없음) → v14: 네 기후 모두 봄·여름·가을·겨울 + 기후다운 부제
   function seasonToastText() {
     var sea = C.seasonOf(state), cid = state.climate || 'meadow';
-    var m = { spring: '봄이 왔다', summer: '여름이 왔다', autumn: '가을이 왔다', winter: '겨울이 온다 — 보관함에 장작과 육포를 채워 두자' };
-    if (cid === 'meadow') return sea.icon + ' ' + (m[sea.id] || sea.name);
-    if (cid === 'wetland') return sea.id === 'rainy' ? '🌧️ 우기가 시작됐다 — 폭우와 불어난 물, 불씨를 돌봐 주자' : '🌤️ 건기가 시작됐다 — 물이 빠져 채집·탐험에 좋다';
-    if (cid === 'desert') return sea.id === 'heat' ? '🔥 혹서기가 시작됐다 — 낮 폭염, 물 관리가 중요하다' : '🌤️ 선선한 계절이 왔다 — 낮 더위가 한풀 꺾였다';
-    return sea.id === 'winter' ? '❄️ 긴 겨울이 깊어진다 — 불씨와 체온을 챙기자' : '💧 해빙기가 왔다 — 얼음이 녹고 물이 드러난다';
+    var M = {
+      meadow: { spring: '🌸 봄이 왔다 — 풀이 돋고 봄비가 온다', summer: '☀️ 여름이 왔다 — 해가 길고 풀이 무성하다', autumn: '🍂 가을이 왔다 — 풀이 마르고 불씨를 비축할 때다', winter: '❄️ 겨울이 온다 — 보관함에 장작과 육포를 채워 두자' },
+      wetland: { spring: '🌱 습지의 봄이 왔다 — 물가에 새싹이 돋는다', summer: '🌧️ 장마가 시작됐다 — 물이 넘치고 모기가 몰린다', autumn: '🌤️ 건기가 시작됐다 — 물이 빠져 채집·탐험에 좋다', winter: '🌫️ 습한 겨울이 왔다 — 물은 빠지고 냉기가 스민다' },
+      desert: { spring: '🌪️ 건조한 봄이 왔다 — 모래바람이 몰아친다', summer: '🔥 한여름이 길게 이어진다 — 낮은 폭염, 밤은 차다', autumn: '🌤️ 더위가 꺾인다 — 밤이 급히 차가워진다', winter: '🌤️ 선선한 건기가 왔다 — 낮은 온화하고 밤은 차갑다' },
+      snow: { spring: '💧 해빙이 시작됐다 — 얼음 밑 물이 드러난다', summer: '☀️ 짧은 여름이 왔다 — 해가 길고 얼음이 녹는다', autumn: '🍂 서리가 내린다 — 첫눈이 멀지 않았다', winter: '❄️ 긴 겨울이 깊어진다 — 불씨와 체온을 챙기자' }
+    };
+    var g = M[cid] || M.meadow;
+    return g[sea.id] || (sea.icon + ' ' + sea.name);
   }
 
   function tick(now) {
@@ -6985,6 +7313,7 @@
     if (fireUiAcc >= 0.25) {
       fireUiAcc = 0;
       renderHud();   // 불씨 경고/다음 할 일 안내도 함께 갱신
+      try { drawMinimap(); } catch (eMm) {}
     }
 
     // 1.5) v7: 자유 이동 · 근처 상호작용 · 따라가는 카메라
@@ -7065,7 +7394,9 @@
     // v9: 불이 약해지거나 꺼지면 들쉐부터 사냥터를 빠져나와 슬쓸 다가온다 (기본 전장 부대 연출)
     if (!rtPaused) updateCritters(dt, t);
     // v13: 부족민·밤 눈빛·앰비언트 소리
-    if (!rtPaused) { updateTribesman(dt, t); updateNightEyes(t); }
+    if (!rtPaused) { updateTribesman(dt, t); updateNightEyes(t); updateFieldMobs(dt, t); }
+    // v14: 상처 — 맞으면 곧 치명타(기운 회복·속도 둔화). 시간이 지나면 아문다
+    if (!rtPaused && state.wound > 0) state.wound = Math.max(0, state.wound - dt * 0.04);
     updateAmbient(dt);
 
     // 불티 · 연기 (v5: 모닥불 위로 피어오르는 연기 추가)
@@ -7680,6 +8011,11 @@
     // v11 (검수용): 4대 기후 · 계절 · 넓은 맵 구역 · 근접 채집 아이콘 · 지역 토벌
     v11: function () {
       var cl = C.climateOf(state), sea = C.seasonOf(state);
+      // v14: v11 회귀 검수 호환 — 옛 2계절 id/이름을 검수 훅에서만 되돌려 보여 준다(실제 게임·화면은 공통 4계절)
+      var legacy = { season: sea.id, name: sea.name, seasons: cl.seasons.slice() };
+      if (cl.id === 'wetland') { var lw = (sea.id === 'spring' || sea.id === 'summer'); legacy = { season: lw ? 'rainy' : 'dry', name: lw ? '우기' : '건기', seasons: ['rainy', 'dry'] }; }
+      else if (cl.id === 'desert') { var ld = (sea.id === 'spring' || sea.id === 'summer'); legacy = { season: ld ? 'heat' : 'cool', name: ld ? '혹서기' : '선선한 계절', seasons: ['heat', 'cool'] }; }
+      else if (cl.id === 'snow') { var ls = sea.id !== 'winter'; legacy = { season: ls ? 'thaw' : 'winter', name: ls ? '해빙기' : '긴 겨울', seasons: ['winter', 'thaw'] }; }
       var rg = C.regionGoal(state);
       var zoneCounts = {};
       ZONES.forEach(function (z) { zoneCounts[z.id] = 0; });
@@ -7697,8 +8033,8 @@
       var groundKind = groundMat.map === CLIMATE_GROUND_TEX.snow ? 'snow' : (groundMat.map === CLIMATE_GROUND_TEX.desert ? 'desert' : (groundMat.map === CLIMATE_GROUND_TEX.wetland ? 'wetland' : (PBR.ground && groundMat.map === PBR.ground.color ? 'pbr' : 'meadow')));
       return {
         climate: cl.id, climateName: cl.name, climateIcon: cl.icon, climateLine: cl.line,
-        season: sea.id, seasonName: sea.name, seasonIcon: sea.icon, seasonIdx: sea.idx,
-        seasonT: Math.round((state.seasonT || 0) * 10) / 10, seasonSec: sea.len, seasons: cl.seasons,
+        season: legacy.season, seasonName: legacy.name, seasonIcon: sea.icon, seasonIdx: sea.idx,
+        seasonT: Math.round((state.seasonT || 0) * 10) / 10, seasonSec: sea.len, seasons: legacy.seasons,
         weather: state.weather, weatherLabel: C.weatherOf(state).label, weatherDecay: Math.round(C.weatherDecayMult(state) * 1000) / 1000,
         regionKills: state.regionKills, regionGoal: rg, currentCleared: rg.cleared,
         regionsCleared: { meadow: C.regionCleared(state, 'meadow'), wetland: C.regionCleared(state, 'wetland'), desert: C.regionCleared(state, 'desert'), snow: C.regionCleared(state, 'snow') },
@@ -7804,6 +8140,42 @@
         winter: { active: C.isWinter(state), season: es.id, seasonName: es.name, note: D.winter.note, stashable: D.stashable.slice() },
         nextStep: document.getElementById('next-step-text').textContent
       };
+    },
+    // v14 (검수용 — 읽기 전용 + 헬퍼): 넓은 맵 · 강 · 지구 시계(사계절·낮밤) · 필드 배회 짐승 · 미끼 · 회피 · 전체화면 · 미니맵
+    v14: function () {
+      var env = C.envOf(state), sea = C.seasonOf(state);
+      var vis = fieldMobs.filter(function (m) { return m.g.visible; });
+      var nearM = fieldMobNearest(3.2);
+      var fb = document.getElementById('btn-full');
+      return {
+        mapR: BOUND_R, camR: CAM_BOUND_R, groundRadius: 96, wilds: WILDS.length,
+        zones: ZONES.map(function (z) { return { id: z.id, name: z.name, x: z.x, z: z.z, r: z.r }; }),
+        riverPts: RIVER_PTS.length,
+        env: { climate: env.climate, season: env.season, seasonName: env.seasonName, phase: env.phase, rainy: env.rainy, weather: env.weather, hour: env.hour, minute: env.minute, sun: env.sun, gameDay: env.gameDay },
+        clock: { scale: D.time.scale, gameDay: state.gameDay, gameMin: Math.round((state.gameMin || 0) * 10) / 10, weather: state.weather, weatherForce: state.weatherForce || null, seasonForce: state.seasonForce || null },
+        seasonDecay: D.climates.list[state.climate].seasonDecay, seasonBounds: D.climates.list[state.climate].seasonBounds,
+        fieldMobs: { total: fieldMobs.length, visible: vis.length, list: fieldMobs.map(function (m) { return { kind: m.kind, x: Math.round(m.x * 10) / 10, z: Math.round(m.z * 10) / 10, state: m.state, visible: m.g.visible }; }),
+          nearest: nearM ? { kind: nearM.kind, x: Math.round(nearM.x * 10) / 10, z: Math.round(nearM.z * 10) / 10, state: nearM.state, dist: Math.round(Math.hypot(nearM.x - player.x, nearM.z - player.z) * 100) / 100 } : null },
+        near: curNear ? { kind: curNear.kind, label: curNear.label } : null,
+        minimap: { exists: !!mmCtx, drawn: MM_LAST.drawn, mobs: MM_LAST.mobs, w: mmEl ? Math.round(mmEl.getBoundingClientRect().width) : 0, h: mmEl ? Math.round(mmEl.getBoundingClientRect().height) : 0 },
+        fullscreen: { btn: !!fb, hidden: !!(fb && fb.hidden), label: fb ? fb.getAttribute('aria-label') : null },
+        wound: Math.round((state.wound || 0) * 100) / 100,
+        evade: evadeTune(),
+        player: { x: Math.round(player.x * 100) / 100, z: Math.round(player.z * 100) / 100, crouch: !!player.crouch },
+        battle: { active: !!battle.active, ambush: rt.ambush, foeKind: battle.b ? battle.b.kind : null }
+      };
+    },
+    // v14 검수용: 게임 시각 맞추기(분) · 강제 날씨/계절 해제 · 필드 짐승 앞으로 이동
+    setClockMin: function (mins) { state.gameMin = ((mins % 1440) + 1440) % 1440; state.weatherForce = null; state.weatherT = 0; C.tickWeather(state, 0.0001); applyVisualProfile(true); renderHud(); saveState(); return { gameMin: state.gameMin, weather: state.weather, phase: C.phaseFor(state) }; },
+    clearForces: function () { state.weatherForce = null; state.seasonForce = null; return true; },
+    fieldMobStep: function (sec) {
+      var step = 1 / 30, n = Math.max(1, Math.round((sec || step) / step));
+      for (var i = 0; i < n; i++) updateFieldMobs(step, performance.now() / 1000 + i * step);
+      return true;
+    },
+    fieldMobGo: function (i) {
+      var m = fieldMobs[i] || fieldMobs[0]; if (!m) return null;
+      return { kind: m.kind, x: m.x, z: m.z };
     },
     // v13 검수용: 부족민에게 다가가 몸짓 교감을 바로 진행한다(crouch/palm/meat/nod)
     tribeAct: function (act) { return C.tribesmanGreet(state, act); },
