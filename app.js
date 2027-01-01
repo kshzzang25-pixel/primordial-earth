@@ -3626,6 +3626,7 @@
     for (var i = 0; i < nodes.length; i++) {
       var node = nodes[i];
       var oi = counts[node.type] || 0; counts[node.type] = oi + 1;
+      if (node.id && node.id.indexOf('v14-') === 0) continue;   // v14: 바깥 권역 채집터는 절차 모델 그대로 둔다(GL B 복제 부담 줄임)
       var spec = nodeModelSpec(node, oi);
       if (!spec || !MODELS[spec.m]) continue;
       var inst = instantiateModel(spec.m, { theme: spec.theme });
