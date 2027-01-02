@@ -207,6 +207,8 @@ button:focus-visible{outline:2px solid var(--amber);outline-offset:2px;}
 
 /* ── v2 「돈 외 무수치」 — 상태 말 한 줄 · 날씨 뱃지 · 가방 무게 ── */
 .wx-badge{flex:none;padding:2px 7px;border-radius:999px;font-size:11px;font-weight:700;line-height:1.35;white-space:nowrap;color:#e2ecf8;background:rgba(30,42,60,.82);border:1px solid rgba(140,170,210,.32);}
+.wx-pair{display:inline-flex;gap:4px;flex:none;}
+.dn-badge{flex:none;padding:2px 7px;border-radius:999px;font-size:11px;font-weight:700;line-height:1.35;white-space:nowrap;color:#ffe7c2;background:rgba(52,36,20,.82);border:1px solid rgba(255,190,110,.3);}
 #app.wx-dusk .wx-badge{color:#ffe0bd;background:rgba(74,44,22,.82);border-color:rgba(255,170,100,.4);}
 #app.wx-night .wx-badge{color:#d6e2ff;background:rgba(20,30,60,.88);border-color:rgba(130,160,230,.42);}
 #app.wx-rain .wx-badge{color:#d8e6f5;background:rgba(30,44,60,.88);border-color:rgba(150,190,225,.4);}
@@ -1129,6 +1131,115 @@ body,#hud-top,#hud-bottom,.stats,.fire-row,.res-chip,.bar,.bar > i,.rt-enemy,.rt
 #app.rt.land #tribe-select .region-card .r-tag{top:-6px;font-size:8px;padding:0 5px;}
 #app.rt.land #tribe-select .tribe-note{display:none;}
 
+/* ─────────────────────────────────────────────────────────────
+   v15: 좌상단 컴팩트 상태 패널 · 왼쪽 슬라이드 인벤/제작 드로어 ·
+        자원 상시 노출 제거 · 채집 아이콘/팝업 제거(물체 위 얇은 게이지) ·
+        필드 미끼 유인 큐(... / !) · 오른쪽 엄지 반원(방어 제거·무기 교체) · 사냥 버튼/모달 제거
+   ───────────────────────────────────────────────────────────── */
+/* ① 3D: 자원 줄·채집 아이콘 말풍선 상시 노출 제거, 하단 채집 팝업 제거 */
+#app.rt #res-row{display:none;}
+#app.rt #tags .node-tag{display:none;}   /* 월드 채집 말풍선 제거(첫 장면 .open-tag 은 #tags 안에 남는다) */
+#app.rt #gather{display:none !important;}
+
+/* ② 필드 미끼 유인 큐(... 간 보기 / ! 먹으러 온다) */
+#mob-cues{position:absolute;inset:0;pointer-events:none;z-index:8;overflow:hidden;}
+.mob-cue{position:absolute;left:0;top:0;opacity:0;transition:opacity .12s ease;pointer-events:none;will-change:transform;}
+.mob-cue.show{opacity:1;}
+.mob-cue .mc-in{display:block;font-family:Jua,Pretendard,sans-serif;line-height:1;text-shadow:0 2px 5px rgba(0,0,0,.85);}
+.mob-cue.dots .mc-in{font-size:20px;color:#fff3df;letter-spacing:1.5px;padding:1px 9px 2px;border-radius:999px;background:rgba(22,15,10,.78);border:1px solid rgba(255,220,160,.5);box-shadow:0 2px 8px rgba(0,0,0,.4);animation:cueDots 1s ease-in-out infinite alternate;}
+.mob-cue.bang .mc-in{font-size:32px;color:#ffd54a;-webkit-text-stroke:1px rgba(60,30,0,.55);text-shadow:0 2px 6px rgba(0,0,0,.8);animation:cueBang .55s ease-in-out infinite alternate;}
+@keyframes cueDots{from{opacity:.55;transform:translateY(0);}to{opacity:1;transform:translateY(-4px);}}
+@keyframes cueBang{from{transform:scale(.94);}to{transform:scale(1.14);}}
+
+/* ③ 채집 진행 — 월드 물체 바로 위 얇은 게이지만 */
+#gather-pin{position:absolute;left:0;top:0;z-index:9;pointer-events:none;min-width:56px;padding:2px 4px 3px;border-radius:8px;
+  background:rgba(20,14,9,.82);border:1px solid rgba(255,190,110,.5);box-shadow:0 3px 10px rgba(0,0,0,.4);will-change:transform;}
+#app:not(.rt) #gather-pin{display:none;}
+#gather-pin-label{display:block;font-size:11px;line-height:1.15;text-align:center;margin-bottom:2px;}
+#gather-pin .gp-bar{height:5px;border-radius:999px;background:#04070d;overflow:hidden;border:1px solid rgba(255,255,255,.14);}
+#gather-pin .gp-bar > i{display:block;height:100%;width:0%;border-radius:999px;background:linear-gradient(90deg,#ff9a3c,#ffd27a);}
+
+/* ④ 왼쪽 슬라이드 드로어 핸들(왼쪽 가장자리, 조이스틱·상단 패널과 분리) */
+#drawer-handle{display:none;}
+#drawer-edge{display:none;}
+#app.rt.land.pad-ready:not(.in-battle) #drawer-handle{display:flex;position:fixed;left:0;top:50%;transform:translateY(-50%);z-index:25;
+  flex-direction:column;align-items:center;justify-content:center;gap:2px;width:34px;height:92px;padding:0 2px;border-radius:0 14px 14px 0;
+  background:linear-gradient(180deg, rgba(64,44,24,.95), rgba(34,23,13,.95));border:1px solid rgba(255,200,130,.5);border-left:0;
+  box-shadow:0 4px 14px rgba(0,0,0,.4);color:#ffe9cc;touch-action:none;}
+#drawer-handle .dh-ico{font-size:18px;line-height:1;}
+#drawer-handle .dh-lbl{font-size:9px;font-weight:800;letter-spacing:.02em;writing-mode:vertical-rl;}
+#drawer-handle.on{border-color:#ffd27a;box-shadow:0 0 0 2px rgba(255,200,110,.35),0 4px 14px rgba(0,0,0,.4);}
+#app.rt.land.pad-ready:not(.in-battle):not(.drawer-open) #drawer-edge{display:block;position:fixed;left:0;top:74px;height:170px;width:22px;z-index:24;touch-action:none;}
+
+/* ⑤ 가로모드 인벤토리·제작 = 왼쪽 슬라이드 드로어(화면 전체를 가리지 않음, 오른쪽 전투 구역 유지) */
+#app.rt.land #modal-craft{justify-content:flex-start;align-items:stretch;}
+#app.rt.land #modal-craft .backdrop{background:rgba(5,8,14,.20);}
+#app.rt.land #modal-craft .sheet{width:min(356px,45vw);max-width:356px;height:100%;max-height:100%;border-radius:0 18px 18px 0;border-top:0;border-right:1px solid var(--line-strong);padding:8px 12px calc(var(--safe-b) + 10px);animation:drawerIn .2s ease-out;}
+@keyframes drawerIn{from{transform:translateX(-100%);}to{transform:translateX(0);}}
+.drawer-inv{border-radius:14px;padding:8px 9px;background:rgba(15,10,7,.55);border:1px solid var(--line);margin-bottom:8px;}
+.di-head{display:flex;align-items:baseline;gap:6px;margin-bottom:5px;}
+.di-head b{font-family:Jua,Pretendard,sans-serif;font-size:14px;font-weight:400;color:#ffe6c0;}
+.di-head small{font-size:10.5px;color:var(--ink-dim);}
+.di-res{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;}
+.di-chip{display:flex;align-items:center;gap:3px;padding:2px 5px;border-radius:8px;background:rgba(0,0,0,.26);border:1px solid rgba(255,196,120,.14);font-size:10.5px;color:var(--ink-dim);white-space:nowrap;overflow:hidden;}
+.di-chip .ico{font-size:11px;line-height:1;}
+.di-chip .nm{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;font-size:10px;}
+.di-chip b{font-size:11px;color:#fff2de;font-variant-numeric:tabular-nums;}
+.di-chip.zero{opacity:.48;}
+.di-gear{display:flex;flex-wrap:wrap;gap:3px 5px;margin-top:5px;font-size:10.5px;color:rgba(255,236,210,.8);}
+.di-gear span{padding:1px 6px;border-radius:999px;background:rgba(0,0,0,.24);border:1px solid rgba(255,196,120,.16);white-space:nowrap;}
+.di-gear b{color:#ffd48a;font-weight:700;}
+
+/* ⑥ 좌상단 컴팩트 상태 패널 — 체력 게이지 · 불씨 시간 · 날씨 · 밤/낮 만 */
+#app.rt.land #hud-top{left:max(8px, env(safe-area-inset-left, 0px));right:auto;top:calc(var(--safe-t) + 4px);width:238px;display:grid;
+  grid-template-columns:minmax(0,1fr);grid-template-areas:"stats" "fire";align-items:center;gap:2px;
+  padding:4px 7px 5px;border-radius:13px;background:rgba(9,13,19,.60);border:1px solid rgba(255,196,120,.24);
+  box-shadow:0 3px 12px rgba(0,0,0,.30);}
+#app.rt.land .top-row{display:contents;}
+#app.rt.land .brand{display:none !important;}
+#app.rt.land .goal,#app.rt.land .id-row,#app.rt.land .status-row{display:none !important;}
+#app.rt.land .top-btns{position:fixed;right:max(8px, env(safe-area-inset-right,0px));top:calc(var(--safe-t) + 4px);z-index:27;gap:3px;}
+#app.rt.land .stats{grid-area:stats;margin-top:0;gap:4px;min-width:0;display:flex;flex-wrap:nowrap;}
+#app.rt.land .wx-pair{display:inline-flex;gap:3px;flex:none;}
+#app.rt.land .wx-badge{padding:0 4px;font-size:9.5px;line-height:1.5;}
+#app.rt.land .dn-badge{padding:0 4px;font-size:9.5px;line-height:1.5;color:#ffe7c2;background:rgba(52,36,20,.82);border:1px solid rgba(255,190,110,.3);}
+#app.rt.land .stats .stat-ico{font-size:11px;}
+#app.rt.land .stats .bar.hp{flex:1 1 auto;min-width:44px;height:10px;}
+#app.rt.land .hp-word{font-size:10.5px;}
+#app.rt.land .stam-pips i{width:4px;height:4px;}
+#app.rt.land .sep,#app.rt.land .bag-word{display:none;}
+#app.rt.land .fire-row{grid-area:fire;margin-top:0;padding:1px 5px;min-width:0;border-radius:9px;gap:4px;}
+#app.rt.land .fire-row .fire-ico{font-size:11px;}
+#app.rt.land .bar.fire{flex:1 1 auto;min-width:44px;height:10px;}
+#app.rt.land .fire-num{display:none;}
+#app.rt.land .fire-time{font-size:10px;max-width:none;overflow:visible;}
+#app.rt.land .rt-enemy{width:min(42vw,398px);}
+#app.rt.land #minimap{top:44px;}
+
+/* ⑦ 오른쪽 엄지 반원 — 메인 공격 + 구르기·돌진·스킬(강타) + 무기 교체 + 먹기·도망 (방어 없음) */
+#app:not(.rt) #rt-battle{display:none !important;}   /* 2.5D 폴백에서는 3D 전용 전투 패드를 숨긴다 */
+#app.rt:not(.pad-ready) .rt-actions{display:none;}
+#app.rt:not(.in-battle) .rt-enemy,#app.rt:not(.in-battle) .rt-trait,#app.rt:not(.in-battle) .rt-crit{display:none !important;}
+#rt-swap{right:164px;bottom:100px;width:46px;height:46px;border-color:rgba(150,205,255,.55);background:radial-gradient(circle at 50% 34%, #3c5568, #1c2a36 84%);}
+#rt-swap .rt-ico{font-size:17px;}
+#rt-swap .rt-lbl{font-size:9px;color:#d8ecff;}
+#rt-swap.only-one{opacity:.78;}
+#app.rt.land #rt-attack{right:6px;bottom:6px;width:78px;height:78px;}
+#app.rt.land #rt-roll{right:90px;bottom:4px;width:62px;height:62px;}
+#app.rt.land #rt-skill1{right:96px;bottom:70px;width:54px;height:54px;}
+#app.rt.land #rt-skill2{right:20px;bottom:88px;width:54px;height:54px;}
+#app.rt.land #rt-swap{right:152px;bottom:76px;width:42px;height:42px;}
+#app.rt.land #rt-swap .rt-ico{font-size:15px;}
+#app.rt.land #rt-swap .rt-lbl{font-size:8.5px;}
+#app.rt.land #rt-eat{right:176px;bottom:14px;width:42px;height:42px;}
+#app.rt.land #rt-flee{right:196px;bottom:120px;width:42px;height:42px;}
+#app.rt.land .rt-trait{right:6px;bottom:220px;font-size:9.5px;}
+#app.rt.land .rt-crit{right:96px;bottom:126px;font-size:10.5px;}
+/* 위쪽 상황 전환 버튼(서기=줍기·채집·상호작용, 웅크리는 미끼) — 반원 위, 겹치지 않게 */
+#app.rt.land .interact-btn{right:96px;bottom:calc(var(--safe-b) + 128px);min-width:86px;width:auto;height:44px;padding:0 12px;border-radius:999px;gap:5px;}
+#app.rt.land .interact-btn .i-ico{font-size:16px;}
+#app.rt.land .interact-btn #interact-txt{font-size:12px;}
+</style>
 </style>
 </head>
 <body>
@@ -1144,6 +1255,8 @@ body,#hud-top,#hud-bottom,.stats,.fire-row,.res-chip,.bar,.bar > i,.rt-enemy,.rt
     <div id="tags"></div>
     <canvas id="minimap" width="168" height="168" aria-hidden="true"></canvas>
     <div id="floats"></div>
+    <div id="mob-cues" aria-hidden="true"></div>
+    <div id="gather-pin" hidden aria-live="polite"><span id="gather-pin-label">채집</span><div class="gp-bar"><i id="gather-pin-fill"></i></div></div>
     <div id="rt-alert" class="rt-alert off" aria-hidden="true"><span class="rt-alert-in" id="rt-alert-txt">⚠️ 도약 박치기!</span></div>
     <button id="camp-tag" class="camp-tag off" type="button" aria-label="거점 이동"><span class="camp-bubble"><span class="ci">⛺</span><span id="camp-tag-text">전진 거점</span></span></button>
     <!-- v7: 자유 이동 조작 — 왼쪽 조이스틱 · 웅크리기 토글 · 근처 상호작용 버튼 -->
@@ -1153,6 +1266,9 @@ body,#hud-top,#hud-bottom,.stats,.fire-row,.res-chip,.bar,.bar > i,.rt-enemy,.rt
       <button id="btn-interact" class="interact-btn" type="button" hidden><span class="i-ico" id="interact-ico" aria-hidden="true">🧺</span><span id="interact-txt">채집</span></button>
     </div>
   </div>
+
+  <div id="drawer-edge" aria-hidden="true"></div>
+  <button id="drawer-handle" class="drawer-handle" type="button" aria-label="인벤토리·제작 열기"><span class="dh-ico" aria-hidden="true">🎒</span><span class="dh-lbl">인벤</span></button>
 
   <header id="hud-top">
     <div class="top-row">
@@ -1187,7 +1303,7 @@ body,#hud-top,#hud-bottom,.stats,.fire-row,.res-chip,.bar,.bar > i,.rt-enemy,.rt
       <span class="status-badge wet" id="badge-wet" hidden>💧 젖었다</span>
     </div>
     <div class="stats">
-      <span id="badge-weather" class="wx-badge">☀️ 낮</span>
+      <span class="wx-pair"><span id="badge-weather" class="wx-badge">☀️ 낮</span><span id="badge-daynight" class="wx-badge dn-badge">🌙 밤</span></span>
       <span class="stat-ico" aria-hidden="true">❤️</span>
       <div class="bar hp" role="img" aria-label="몸 상태"><i id="hp-fill"></i></div>
       <span id="hp-text" class="num hp-word">거뜬함</span>
@@ -1237,7 +1353,6 @@ body,#hud-top,#hud-bottom,.stats,.fire-row,.res-chip,.bar,.bar > i,.rt-enemy,.rt
     </div>
     <div class="actions">
       <button id="btn-craft" class="big-btn craft">🔨 제작<span id="craft-badge" class="badge" hidden>!</span><small id="craft-sub">작업대 · 돌도끼</small></button>
-      <button id="btn-hunt" class="big-btn hunt">⚔️ 사냥하러 가기<small id="hunt-sub">들토끼 · 맨손</small></button>
     </div>
     <p class="hint-line">잔가지·바위·풀섶·샘물·열매 탭 = 채집 · 모닥불 탭 = 장작·보관함·휴식 · 불씨는 채집 중에도 천천히 탄다</p>
   </footer>
@@ -1247,8 +1362,13 @@ body,#hud-top,#hud-bottom,.stats,.fire-row,.res-chip,.bar,.bar > i,.rt-enemy,.rt
     <div class="backdrop" data-close></div>
     <section class="sheet" role="dialog" aria-modal="true" aria-label="제작">
       <div class="sheet-head">
-        <h2>🔨 작업대</h2>
+        <h2>🎒 인벤토리 · 제작</h2>
         <button class="close-btn" data-close aria-label="닫기">✕</button>
+      </div>
+      <div class="drawer-inv" id="drawer-inv" aria-label="가방">
+        <div class="di-head"><b>🎒 가방</b><small id="di-bag">가벼움</small></div>
+        <div class="di-res" id="di-res"></div>
+        <div class="di-gear" id="di-gear"></div>
       </div>
       <div class="craft-tabs" role="tablist" aria-label="제작 갈래">
         <button type="button" class="craft-tab active" data-tab="weapon" role="tab" aria-selected="true">무기·도구</button>
@@ -1541,24 +1661,6 @@ body,#hud-top,#hud-bottom,.stats,.fire-row,.res-chip,.bar,.bar > i,.rt-enemy,.rt
     </section>
   </div>
 
-  <!-- 사냥터 고르기 (v3) -->
-  <div class="modal" id="modal-hunt" hidden>
-    <div class="backdrop" data-close></div>
-    <section class="sheet" role="dialog" aria-modal="true" aria-label="사냥터">
-      <div class="sheet-head">
-        <h2>⚔️ 어디로 사냥 갈까</h2>
-        <button class="close-btn" data-close aria-label="닫기">✕</button>
-      </div>
-      <div class="hunt-list">
-        <button type="button" class="hunt-card" id="hunt-rabbit"><span class="h-ico" aria-hidden="true">🐇</span><span><b>들토끼</b><small>풀밭의 작은 들짐승 · 도약 박치기를 예고한다</small></span><span class="h-tag">초원</span></button>
-        <button type="button" class="hunt-card" id="hunt-boar"><span class="h-ico" aria-hidden="true">🐗</span><span><b>야생 멧돼지</b><small>큰 돌진을 예고한다 · 몸을 틀어 피한다 · 전리품이 두툼하다</small></span><span class="h-tag" id="hunt-boar-tag">깊은 숲길</span></button>
-        <button type="button" class="hunt-card bait" id="hunt-rabbit-bait"><span class="h-ico" aria-hidden="true">🧈</span><span><b>지방으로 유인 — 들토끼</b><small>지방 냄새에 이끌려 다가온다 · 기습한 첫 일격이 크게 들어가고 휘청</small></span><span class="h-tag" id="hunt-rabbit-bait-tag">지방 1</span></button>
-        <button type="button" class="hunt-card bait" id="hunt-boar-bait"><span class="h-ico" aria-hidden="true">🧈</span><span><b>지방으로 유인 — 야생 멧돼지</b><small>먹이 냄새로 불러낸다 · 기습한 첫 일격이 크게 들어가고 휘청</small></span><span class="h-tag" id="hunt-boar-bait-tag">지방 1</span></button>
-      </div>
-      <p class="sheet-note" id="hunt-note">적이 몸을 웅크리고 붉게 빛나며 예고하면 구르기로 피하거나 방어로 받아쳐 휘청하게 만든다. 멧돼지는 재빨라서 평인 균형 의복이 잘 맞힌다.</p>
-    </section>
-  </div>
-
   <!-- v11: 지역(기후) 선택 · 이동 -->
   <div class="modal" id="modal-region" hidden>
     <div class="backdrop" data-close></div>
@@ -1605,11 +1707,6 @@ body,#hud-top,#hud-bottom,.stats,.fire-row,.res-chip,.bar,.bar > i,.rt-enemy,.rt
     </section>
   </div>
 
-  <!-- v10: 가로모드 평시 오른손 엄지 버튼(사냥 · 제작) -->
-  <div id="land-actions" class="land-actions" hidden>
-    <button id="land-hunt" class="land-btn hunt" type="button" aria-label="사냥하러 가기"><span class="lb-ico" aria-hidden="true">⚔️</span><span class="lb-lbl">사냥</span></button>
-    <button id="land-craft" class="land-btn craft" type="button" aria-label="제작"><span class="lb-ico" aria-hidden="true">🔨</span><span class="lb-lbl">제작</span><span id="land-craft-badge" class="badge" hidden>!</span></button>
-  </div>
 
   <!-- v10: 세로로 열었을 때 가로 회전 안내(강제 차단 아님 — 계속 보기 가능) -->
   <div id="rotate-guard" class="rotate-guard" role="dialog" aria-modal="false" aria-label="가로로 돌려 주세요" hidden>
@@ -1621,7 +1718,7 @@ body,#hud-top,#hud-bottom,.stats,.fire-row,.res-chip,.bar,.bar > i,.rt-enemy,.rt
   </div>
 
   <!-- v8: 실시간 전투 HUD (3D 본선) — 화면을 가리지 않는 슬림 적 바 · 우하단 액션 · 스킬 쿨타임 링 -->
-  <div id="rt-battle" hidden>
+  <div id="rt-battle">
     <div class="rt-enemy" id="rt-enemy" aria-live="polite">
       <span class="grade" id="rt-enemy-grade">들집승</span>
       <b id="rt-enemy-name">들토끼</b>
@@ -1634,10 +1731,10 @@ body,#hud-top,#hud-bottom,.stats,.fire-row,.res-chip,.bar,.bar > i,.rt-enemy,.rt
       <div class="rt-trait" id="rt-trait">🌀 구르기 특성</div>
       <!-- v9: 오른손 엄지 부채꼴 동선 — 공격(가장 큼·우하단) → 구르기(바로 왼쪽·핵심) → 강타(위-왼쪽) → 돌진(위) / 방어·먹기·도망은 바깥쪽 작은 칩 -->
       <button id="rt-attack" class="rt-btn attack" type="button" aria-label="공격"><span class="rt-ico" aria-hidden="true">🗡</span><span class="rt-lbl">공격</span></button>
-      <button id="rt-roll" class="rt-btn roll" type="button" aria-label="구르기 — 회피"><span class="rt-ico" aria-hidden="true">🌀</span><span class="rt-lbl" id="rt-roll-lbl">구르기</span><span class="rt-dots" id="rt-roll-dots" hidden><i></i><i></i></span><span class="rt-ring" id="rt-roll-ring"></span><span class="rt-ready"></span><span class="rt-chain-tag" id="rt-roll-chain" aria-hidden="true">연계!</span></button>
+      <button id="rt-roll" class="rt-btn roll" type="button" aria-label="구르기 — 회피"><span class="rt-ico" aria-hidden="true">🌀</span><span class="rt-lbl" id="rt-roll-lbl">구르기</span><span class="rt-dots" id="rt-roll-dots" hidden><i></i><i></i><i></i></span><span class="rt-ring" id="rt-roll-ring"></span><span class="rt-ready"></span><span class="rt-chain-tag" id="rt-roll-chain" aria-hidden="true">연계!</span></button>
       <button id="rt-skill1" class="rt-btn skill sk1" type="button" aria-label="강타 — 내려치기"><span class="rt-ico" aria-hidden="true">💥</span><span class="rt-lbl">강타</span><span class="rt-ring" id="rt-skill1-ring"></span><span class="rt-ready"></span></button>
       <button id="rt-skill2" class="rt-btn skill sk2" type="button" aria-label="돌진 — 뛰어들기"><span class="rt-ico" aria-hidden="true">🏃</span><span class="rt-lbl">돌진</span><span class="rt-ring" id="rt-skill2-ring"></span><span class="rt-ready"></span></button>
-      <button id="rt-defend" class="rt-btn guard" type="button" aria-label="방어 — 누르거나 토글" aria-pressed="false"><span class="rt-ico" aria-hidden="true">🛡</span><span class="rt-lbl" id="rt-defend-lbl">방어</span></button>
+      <button id="rt-swap" class="rt-btn swap" type="button" aria-label="무기 교체"><span class="rt-ico" id="rt-swap-ico" aria-hidden="true">🗡️</span><span class="rt-lbl" id="rt-swap-lbl">돌창</span></button>
       <button id="rt-eat" class="rt-btn util ut-eat" type="button" aria-label="먹기"><span class="rt-ico" id="rt-eat-ico" aria-hidden="true">🍖</span><span class="rt-lbl" id="rt-eat-lbl">먹기</span></button>
       <button id="rt-flee" class="rt-btn util ut-flee" type="button" aria-label="도망"><span class="rt-ico" aria-hidden="true">🏳️</span><span class="rt-lbl">도망</span></button>
     </div>

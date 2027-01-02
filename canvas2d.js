@@ -77,10 +77,10 @@ window.TP25D = (function () {
     function openModal(sel) { $(sel).hidden = false; }
     function closeModal(sel) { $(sel).hidden = true; }
     function anyModalOpen() {
-      return !$('#modal-craft').hidden || !$('#modal-help').hidden || !$('#modal-reset').hidden || !$('#modal-fire').hidden || !$('#modal-tribe').hidden || !$('#modal-hunt').hidden;
+      return !$('#modal-craft').hidden || !$('#modal-help').hidden || !$('#modal-reset').hidden || !$('#modal-fire').hidden || !$('#modal-tribe').hidden || !!($('#modal-hunt') && !$('#modal-hunt').hidden);
     }
     function closeAllModals() {
-      ['#modal-craft', '#modal-help', '#modal-reset', '#modal-fire', '#modal-tribe', '#modal-hunt'].forEach(closeModal);
+      ['#modal-craft', '#modal-help', '#modal-reset', '#modal-fire', '#modal-tribe', '#modal-hunt'].forEach(function (sel) { if ($(sel)) closeModal(sel); });
     }
     Array.prototype.forEach.call(document.querySelectorAll('[data-close]'), function (el) {
       el.addEventListener('click', function () {
@@ -257,7 +257,7 @@ window.TP25D = (function () {
 
       $('#craft-badge').hidden = !(C.canCraftAxe(state) || C.canRepairAxe(state) || C.canCraftClothing(state) || C.canCraftBigBag(state) || C.canBuildOutpost(state));
       $('#craft-sub').textContent = state.axeEquipped ? ('돌도끼 · ' + C.axeWord(state)) : '작업대 · 돌도끼';
-      $('#hunt-sub').textContent = state.crawling ? '들토끼 · 탈진 상태' : (C.boarUnlocked(state) ? '들토끼 · 멧돼지' : ('들토끼 · ' + C.weaponWord(state)));
+      var hsubEl = $('#hunt-sub'); if (hsubEl) hsubEl.textContent = state.crawling ? '들토끼 · 탈진 상태' : (C.boarUnlocked(state) ? '들토끼 · 멧돼지' : ('들토끼 · ' + C.weaponWord(state)));
 
       // v1: 회복 포션 줄 (HP가 줄었거나 탈진일 때만 보인다)
       var showFood = C.hasAnyFood(state) && (state.hp < maxHp || state.crawling);
@@ -801,16 +801,20 @@ window.TP25D = (function () {
     }
 
     // ───────────────────────── v3: 사냥터 고르기 (깊은 숲길 = 야생 멧돼지) ─────────────────────────
+    // v15: 3D 본선은 사냥터 모달을 없앴다 — 2.5D 폴백은 모달이 없으면 바로 들토끼와 싸운다
     function openHuntModal() {
       if (battle.active || gatherState) return;
+      if (!$('#modal-hunt')) { startHunt('rabbit'); return; }
       var unlocked = C.boarUnlocked(state);
       var boar = $('#hunt-boar');
-      boar.classList.toggle('locked', !unlocked);
-      boar.disabled = !unlocked;
-      $('#hunt-boar-tag').textContent = unlocked ? '깊은 숲길' : '호칭 필요';
-      boar.querySelector('small').textContent = unlocked
-        ? '큰 돌진을 예고한다 · 몸을 틀어 피한다 · 전리품이 두툼하다'
-        : '「토끼 학살자」 호칭을 얻으면 깊은 숲길이 열린다';
+      if (boar) {
+        boar.classList.toggle('locked', !unlocked);
+        boar.disabled = !unlocked;
+        $('#hunt-boar-tag').textContent = unlocked ? '깊은 숲길' : '호칭 필요';
+        boar.querySelector('small').textContent = unlocked
+          ? '큰 돌진을 예고한다 · 몸을 틀어 피한다 · 전리품이 두툼하다'
+          : '「토끼 학살자」 호칭을 얻으면 깊은 숲길이 열린다';
+      }
       openModal('#modal-hunt');
     }
 
@@ -2530,8 +2534,9 @@ window.TP25D = (function () {
       if (battle.active || gatherState) return;
       // v1: 탈진 상태에서 사냥을 누르면 전투 대신 몬스터 조우(죽은 척) 화면
       if (state.crawling) { closeAllModals(); openEncounter(); return; }
-      // v3: 「토끼 학살자」 호칭으로 깊은 숲길이 열리면 사냥터를 고른다
-      if (!enemy && C.boarUnlocked(state)) { closeAllModals(); openHuntModal(); return; }
+      // v3: 「토끼 학살자」 호칭으로 깊은 숲길이 열리면 사냥터를 고른다 (v15: 모달이 없으면 바로 들토끼)
+      if (!enemy && C.boarUnlocked(state) && $('#modal-hunt')) { closeAllModals(); openHuntModal(); return; }
+      if (!enemy) enemy = 'rabbit';
       closeAllModals();
       battle.active = true; battle.busy = false; battle.fin = null;
       battle.b = C.createBattle(state, { enemy: enemy === 'boar' ? 'boar' : 'rabbit' });
@@ -2842,9 +2847,10 @@ window.TP25D = (function () {
         if (t) chooseTribe(t.getAttribute('data-tribe'));
       });
     });
-    // v3: 사냥터 고르기 · 거점 이동 표지
-    $('#hunt-rabbit').addEventListener('click', function () { closeModal('#modal-hunt'); startHunt('rabbit'); });
-    $('#hunt-boar').addEventListener('click', function () { if (!C.boarUnlocked(state)) return; closeModal('#modal-hunt'); startHunt('boar'); });
+    // v3: 사냥터 고르기(2.5D 폴백에 모달이 남아 있을 때만) · 거점 이동 표지
+    var hrEl = $('#hunt-rabbit'), hbEl = $('#hunt-boar');
+    if (hrEl) hrEl.addEventListener('click', function () { closeModal('#modal-hunt'); startHunt('rabbit'); });
+    if (hbEl) hbEl.addEventListener('click', function () { if (!C.boarUnlocked(state)) return; closeModal('#modal-hunt'); startHunt('boar'); });
     var campTagEl = document.getElementById('camp-tag');
     if (campTagEl) campTagEl.addEventListener('click', function () { campTravel(); });
     // v3: 종족 의복 · 확장 가방 · 전진 거점 제작
@@ -2852,7 +2858,18 @@ window.TP25D = (function () {
     $('#btn-bigbag-now').addEventListener('click', doBigBag);
     $('#btn-outpost-now').addEventListener('click', doOutpost);
     $('#btn-craft').addEventListener('click', openCraft);
-    $('#btn-hunt').addEventListener('click', function () { startHunt(); });
+    // v15: 3D 본선에서 사냥 버튼을 없앴으므로, 2.5D 폴백은 자기 사냥 단추를 직접 만들어 단다
+    var bhEl = $('#btn-hunt');
+    if (!bhEl) {
+      var actsEl = document.querySelector('#hud-bottom .actions');
+      if (actsEl) {
+        bhEl = document.createElement('button');
+        bhEl.id = 'btn-hunt'; bhEl.className = 'big-btn hunt';
+        bhEl.innerHTML = '⚔️ 사냥하러 가기<small id="hunt-sub">들토끼 · 맨손</small>';
+        actsEl.appendChild(bhEl);
+      }
+    }
+    if (bhEl) bhEl.addEventListener('click', function () { startHunt(); });
     $('#btn-craft-now').addEventListener('click', doCraft);
     $('#btn-repair-now').addEventListener('click', doRepair);
     $('#btn-dry-now').addEventListener('click', doDrywood);
